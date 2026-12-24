@@ -78,7 +78,7 @@ export function usageTable(points: DailyUsagePoint[]) {
 
 export function diagnosisReport(result: { site: boolean; gateway: boolean; authorized: boolean | null }) {
   const check = (ok: boolean | null) => ok === true ? "OK" : ok === false ? "Failed" : "Unknown";
-  return [`V& Code ${APP_VERSION} · Windows x64`, "Site: " + check(result.site),
+  return [`V& Code ${APP_VERSION}`, "Site: " + check(result.site),
     "Gateway: " + check(result.gateway), "Device authorization: " + check(result.authorized)].join("\n");
 }
 

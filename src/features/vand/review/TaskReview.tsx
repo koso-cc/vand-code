@@ -148,18 +148,18 @@ function WindowsTaskReview({ workspace, sessionId, children, openPanel }: TaskRe
 
   return (
     <>
-          <Button variant="ghost" size="xs" leadingIcon={ClipboardList}
-            aria-haspopup="dialog" aria-expanded={open}
-            aria-label={pending ? t("title") + " · " + pendingLabel : t("title")}
-            onClick={show}>
-            {t("title")}
-            {pending > 0 && <span className="vr-pending-count" aria-hidden="true">{pending}</span>}
-          </Button>
-          {children}
-          <span className="sr-only" role="status">{history.revision > 0 ? pendingLabel : ""}</span>
-          {warning && !open && <span role="status" className="text-caption-1-regular text-text-warning-primary">
-            {archiveError ? t("archiveError") : t("listError")}
-          </span>}
+      <Button variant="ghost" size="xs" leadingIcon={ClipboardList}
+        aria-haspopup="dialog" aria-expanded={open}
+        aria-label={pending ? t("title") + " · " + pendingLabel : t("title")}
+        onClick={show}>
+        {t("title")}
+        {pending > 0 && <span className="vr-pending-count" aria-hidden="true">{pending}</span>}
+      </Button>
+      {children}
+      <span className="sr-only" role="status">{history.revision > 0 ? pendingLabel : ""}</span>
+      {warning && !open && <span role="status" className="text-caption-1-regular text-text-warning-primary">
+        {archiveError ? t("archiveError") : t("listError")}
+      </span>}
       {open && <ReviewDialog
         key={sessionId ?? ""}
         workspace={workspace} sessionId={sessionId} history={history} saving={saving}

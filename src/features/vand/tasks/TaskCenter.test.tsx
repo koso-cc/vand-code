@@ -109,8 +109,11 @@ afterEach(async () => {
 describe("TaskCenter", () => {
   it("keeps the live queue available on macOS without fetching archives", async () => {
     vi.mocked(supportsWindowsVandOperations).mockReturnValue(false);
-    seed(localKey, { queue: [first] });
-    await render();
+    const macProject = project("mac", "/Users/dev/Projects/Mac");
+    const session = { ...local, workspacePath: macProject.path };
+    useChatStore.setState({ workspaces: [macProject], active: session, openTabs: [session] });
+    seed(sessionKey(session.engine, session.sessionId, session.workspacePath), { queue: [first] });
+    await act(async () => root.render(<TaskCenter workspace={macProject.path} sessionId={session.sessionId} />));
     await act(async () => host.querySelector("button")!.click());
     expect(row("排队任务 #1")).toBeTruthy();
     expect([...dialog().querySelectorAll("select")][1].querySelector('option[value="completed"]')).toBeNull();

@@ -174,7 +174,9 @@ fn use_key(command: &mut Command, key: &str, group: Option<i64>) {
     // The API key belongs only to the child handling this turn. In particular
     // do not copy it into settings, transcript data or a command-line flag.
     #[cfg(target_os = "macos")]
-    command.args(["-c", r#"cli_auth_credentials_store="file""#]);
+    command
+        .args(["-c", r#"cli_auth_credentials_store="file""#])
+        .args(["-c", r#"mcp_oauth_credentials_store="file""#]);
     command.env_remove("OPENAI_API_KEY")
         .env_remove("OPENAI_BASE_URL")
         .env_remove("CODEX_API_KEY")
@@ -324,7 +326,9 @@ mod tests {
         let values: toml::Value = toml::from_str(&config).unwrap();
         assert_eq!(values["model_provider"].as_str(), Some("vand"));
         #[cfg(target_os = "macos")]
-        assert_eq!(values["cli_auth_credentials_store"].as_str(), Some("file"));
+        for field in ["cli_auth_credentials_store", "mcp_oauth_credentials_store"] {
+            assert_eq!(values[field].as_str(), Some("file"));
+        }
         let provider = &values["model_providers"]["vand"];
         assert_eq!(
             provider["base_url"].as_str(),

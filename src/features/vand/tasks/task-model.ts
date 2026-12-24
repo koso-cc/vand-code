@@ -29,6 +29,9 @@ export type Task = LiveTask | ArchivedTask;
 type TaskState = Pick<ChatStore, "active" | "openTabs" | "sessions" | "bySession">;
 
 export function projectKey(path: string): string | null {
+  if (path.startsWith("/") && !path.startsWith("//")) {
+    return path.replace(/\/+$/, "") || "/";
+  }
   const normal = path.replace(/\\/g, "/").replace(/^\/\/\?\//, "");
   if (!/^[a-z]:\//i.test(normal)) return null;
   return normal.replace(/\/+$/, "").toLowerCase();

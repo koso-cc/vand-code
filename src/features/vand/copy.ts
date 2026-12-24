@@ -1,9 +1,9 @@
 import i18n from "@/lib/i18n";
 const zh = {
-  browserFailed: "无法打开浏览器，请检查 Windows 默认浏览器设置后重试。",
+  browserFailed: "无法打开浏览器，请检查系统默认浏览器设置后重试。",
   callbackFailed: "本机回调端口不可用，请检查本机网络设置后重试。",
   loginTimedOut: "本次授权已超时，请重新登录。",
-  credentialFailed: "无法保存或读取本机授权，请检查当前 Windows 用户和数据目录权限。",
+  credentialFailed: "无法保存或读取本机授权，请检查当前系统账户和应用数据目录的权限。",
   networkFailed: "暂时无法连接 VAND.APP，请检查网络后重试。",
   remainingTime: "剩余 {{time}}",
   finishing: "正在等待授权结果…",
@@ -57,10 +57,10 @@ const zh = {
   confirmReauthorize: "撤销并重新授权",
 };
 const en: typeof zh = {
-  browserFailed: "Check your default Windows browser and try again.",
+  browserFailed: "Check your default browser settings and try again.",
   callbackFailed: "Local callback unavailable. Check your network settings and retry.",
   loginTimedOut: "Authorization timed out. Please sign in again.",
-  credentialFailed: "Check your Windows account and access to the app data folder.",
+  credentialFailed: "Check your system account and access to the app data folder.",
   networkFailed: "Could not reach VAND.APP. Check your connection and try again.",
   remainingTime: "{{time}} left",
   finishing: "Waiting for the authorization result…",
@@ -114,10 +114,10 @@ const en: typeof zh = {
   confirmReauthorize: "Revoke and authorize again",
 };
 const ko: typeof zh = {
-  browserFailed: "Windows 기본 브라우저를 확인하고 다시 시도하세요.",
+  browserFailed: "시스템 기본 브라우저 설정을 확인하고 다시 시도하세요.",
   callbackFailed: "로컬 콜백을 사용할 수 없습니다. 네트워크 설정을 확인하세요.",
   loginTimedOut: "인증 시간이 초과되었습니다. 다시 로그인하세요.",
-  credentialFailed: "Windows 계정과 앱 데이터 폴더 권한을 확인하세요.",
+  credentialFailed: "시스템 계정과 앱 데이터 폴더 권한을 확인하세요.",
   networkFailed: "VAND.APP에 연결하지 못했습니다. 네트워크를 확인하세요.",
   remainingTime: "{{time}} 남음",
   finishing: "인증 결과를 기다리는 중…",

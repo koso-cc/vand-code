@@ -32,6 +32,7 @@ const labels = {
  "commit": ["基准提交", "Base commit", "기준 커밋"],
  "notice": ["生成草案和成员会话分别计费。成员从同一份提交开始，不带入主项目未提交的改动。", "Draft generation and member chats are billed separately. Each starts at the base commit without local edits.", "초안 생성과 멤버 대화는 각각 과금됩니다. 미커밋 변경은 포함되지 않습니다."],
  "retain": ["可预览并整合已完成成员的改动。本机分支和工作树会保留。", "Preview and integrate completed changes. Branches and worktrees remain local.", "완료된 변경을 미리 보고 통합하세요. 브랜치와 작업 트리는 유지됩니다."],
+ "retainWorktrees": ["分支和工作树保留在本机，可打开成员会话查看结果。", "Branches and worktrees remain local. Open a member’s conversation to review their results.", "브랜치와 작업 트리는 로컬에 유지됩니다. 팀원의 대화를 열어 결과를 확인하세요."],
  "auto": ["自动分组", "Auto routing", "자동 그룹"],
  "check": ["正在核对本地仓库…", "Checking local repository…", "로컬 저장소 확인 중…"],
  "limit": ["协作任务最多使用工作区写入权限。Git 工作树不能隔离系统资源。", "Team permissions are capped at workspace write. Worktrees do not isolate system resources.", "협업 권한은 작업 공간 쓰기로 제한됩니다. 작업 트리가 시스템 자원을 격리하지는 않습니다."],

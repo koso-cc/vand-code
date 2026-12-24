@@ -94,9 +94,11 @@ it("hides Windows review on macOS and still submits regular chat", async () => {
   expect(document.querySelector(".vt-grid")?.textContent).not.toContain("/review");
   expect(document.querySelector(".vt-grid")?.textContent).toContain("/team");
   expect(toolEntries("review")).toEqual([]);
-  expect(localCommand("/review")).toBeUndefined();
   await act(async () => open("review"));
+  dispatch("/review");
   expect(review).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(useChatStore.getState().drafts[key]).toBe("original");
   dispatch("Explain this file");
   expect(send).toHaveBeenCalledExactlyOnceWith("Explain this file");
 });

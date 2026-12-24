@@ -24,7 +24,7 @@ function shadowed(name: Command, entries?: SlashCommandEntry[]) {
 
 export function localCommand(value: string, entries?: SlashCommandEntry[]) {
   const input = value.trim().toLowerCase();
-  return names.find(name => input === "/" + name && toolAvailable(name) && !shadowed(name, entries));
+  return names.find(name => input === "/" + name && !shadowed(name, entries));
 }
 
 export function toolEntries(query: string, entries?: SlashCommandEntry[]): SlashCommandEntry[] {
@@ -46,7 +46,7 @@ export function useToolCommands(enabled: boolean, root: string, submit: (value: 
     const name = enabled && localCommand(value, useSlashCommandStore.getState().byRoot[root]?.entries);
     if (!name) return submit(value);
     // Never enqueue a local command, including when attachments are present.
-    if (!open.current) return;
+    if (!toolAvailable(name) || !open.current) return;
     setDraft("");
     open.current(name);
   }, [enabled, root, submit, setDraft]);

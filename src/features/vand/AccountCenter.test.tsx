@@ -21,6 +21,7 @@ vi.mock("@/features/chat/store", () => ({
 }));
 
 import i18n from "@/lib/i18n";
+import { APP_VERSION } from "@/version/app-version";
 import "./copy";
 import { AccountCenter } from "./AccountCenter";
 import { VandGate, useVandProfile } from "./VandAccount";
@@ -101,10 +102,10 @@ function calls(command: string) {
 }
 
 describe("Account center", () => {
-  it("shows v0.9.0 in the account footer", async () => {
+  it("shows the installed build version in the account footer", async () => {
     await renderCenter();
     await click(document.querySelector<HTMLButtonElement>(".vc-account")!);
-    expect(document.querySelector(".vc-dialog[open] .vc-signout small")?.textContent).toBe("v0.9.0");
+    expect(document.querySelector(".vc-dialog[open] .vc-signout small")?.textContent).toBe("v" + APP_VERSION);
   });
 
   it("lets an active account change groups only after confirming", async () => {
@@ -132,7 +133,7 @@ describe("Account center", () => {
     await click(button("Run diagnostics"));
     await click(button("Copy diagnostics"));
     const result = writeText.mock.calls[1][0];
-    expect(result.split("\n")[0]).toBe("V& Code 0.9.0 · Windows x64");
+    expect(result.split("\n")[0]).toBe("V& Code " + APP_VERSION);
     expect(result).toContain("Gateway: Failed");
     expect(result).toContain("Device authorization: Unknown");
     expect(result).not.toContain(profile.email);
@@ -423,7 +424,9 @@ describe("VAND profile context", () => {
       return Promise.resolve(false);
     });
     await act(async () => { root.render(<VandGate><ProfileConsumer/></VandGate>); });
-    expect(container.querySelector(".vc-edition span:last-child")?.textContent).toBe("v0.9.0");
+    expect(container.querySelector(".vc-edition span:last-child")?.textContent).toBe("v" + APP_VERSION);
+    await click(button("Visit VAND.APP"));
+    expect(mocks.openExternal).toHaveBeenCalledWith("https://vand.app");
     await click(button("Sign in with VAND"));
     expect(document.querySelector("[role=timer]")?.textContent).toContain("3:00");
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
@@ -435,8 +438,8 @@ describe("VAND profile context", () => {
 
   it.each([
     ["VandTimeout", "timed out"],
-    ["VandBrowserError", "default Windows browser"],
-    ["VandCredentialError", "Windows account"],
+    ["VandBrowserError", "default browser settings"],
+    ["VandCredentialError", "system account"],
     ["VandCallbackError", "Local callback"],
     ["VandNetworkError", "VAND.APP"],
     ["VandUnexpected", "Connection failed"],

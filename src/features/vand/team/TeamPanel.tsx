@@ -315,7 +315,7 @@ function Board({ board, open, stop, skip, start, integrate }: {
     <p className={small}>{t("incompleteCost")}</p>
     {board.unsaved && <p role="alert">{t("unsaved")}</p>}
     {copied === -1 && <p role="alert">{t("issue")}</p>}
-    <p className={small}>{t("verify")} {t("retain")}</p>
+    <p className={small}>{t("verify")} {t(integrate ? "retain" : "retainWorktrees")}</p>
     <p className={small}>{t("history")}</p>
     {!board.rows.some(busy) && <div className="flex flex-wrap justify-end gap-2">
       <Button variant="secondary" size="small" onClick={start}>{t("start")}</Button>
