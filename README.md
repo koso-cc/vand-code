@@ -10,6 +10,10 @@
 
 </div>
 
+[![V& Code 桌面工作区](docs/workbench.webp)](https://vand.app)
+
+*Windows 版界面预览，采用本地示例项目和模拟账户。*
+
 ## 从一个项目开始
 
 1. 从 [vand.app](https://vand.app) 登录或注册，下载适合当前系统的 V& Code。
@@ -36,6 +40,13 @@
 - 在项目中检索文件与符号，引用上下文，查看代码差异，使用终端诊断与 MCP 工具。
 - 将任务拆解为计划，恢复草稿，导出会话。Windows 还支持加密的变更审查记录、逐项撤销和团队工作树合并。
 - Windows 通过 DPAPI、macOS 通过钥匙串保存设备授权。项目和聊天记录包含工作内容，请妥善保管本地数据目录。提交任务前确认选中的上下文允许发送给模型服务。
+
+<details>
+<summary>查看 Windows 任务审查预览</summary>
+
+![任务审查中的代码差异与撤销操作，示例数据](docs/review.webp)
+
+</details>
 
 ## 开发与许可
 
