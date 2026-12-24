@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Build on a native Mac. Do not mix an Intel runtime into an arm64 bundle.
+# A macOS host can also cross-compile the Apple Silicon bundle from Intel.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-case "$(uname -m)" in
+machine=${VAND_MAC_TARGET:-$(uname -m)}
+case "$machine" in
   arm64)
     arch=arm64
     target=aarch64-apple-darwin
@@ -27,25 +28,35 @@ for item in bin/codex bin/codex-code-mode-host codex-path/rg codex-package.json;
   mkdir -p "$runtime/$(dirname "$item")"
   cp -p "$tmp/package/vendor/$target/$item" "$runtime/$item"
 done
-"$runtime/bin/codex" --version | grep -F '0.179.0'
 export MACOSX_DEPLOYMENT_TARGET=12.0
-pnpm exec tauri build --bundles app --ci
-app='src-tauri/target/release/bundle/macos/V& Code.app'
-bin="$app/Contents/MacOS/VandCode"
+if [[ "$machine" == "$(uname -m)" ]]; then
+  "$runtime/bin/codex" --version | grep -F '0.179.0'
+  pnpm exec tauri build --bundles app --ci
+  output=src-tauri/target/release
+else
+  test "$machine" = arm64
+  rustup target add "$target"
+  pnpm exec tauri build --target "$target" --bundles app --ci
+  output="src-tauri/target/$target/release"
+fi
+app="$output/bundle/macos/V& Code.app"
+bin="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
 engine="$app/Contents/Resources/codex-runtime/bin/codex"
 test -x "$bin" && test -x "$engine"
 test -f "$app/Contents/Resources/licenses/Codex-LICENSE.txt"
 test -f "$app/Contents/Resources/licenses/CC-GUI.txt"
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
 for file in "$bin" "$engine"; do
-  lipo -verify_arch "$(uname -m)" "$file"
+  lipo "$file" -verify_arch "$machine"
 done
 if otool -L "$bin" | grep -E '/opt/homebrew/|/usr/local/'; then exit 1; fi
 # Ad hoc signature for local code integrity. This is not a Developer ID or notarization.
 codesign --force --sign - "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
-"$engine" --version | grep -F '0.179.0'
-if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+if [[ "$machine" == "$(uname -m)" ]]; then
+  "$engine" --version | grep -F '0.179.0'
+fi
+if [[ "${GITHUB_ACTIONS:-}" == true && "$machine" == "$(uname -m)" ]]; then
   "$bin" >"$tmp/boot.log" 2>&1 &
   app_pid=$!
   sleep 10

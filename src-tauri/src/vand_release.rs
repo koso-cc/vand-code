@@ -4,11 +4,11 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-const FEED_URL: &str = "https://update.vand.app/macos-arm64/latest.json";
+const FEED_URL: &str = "https://raw.githubusercontent.com/koso-cc/vand-code/main/updates/macos-arm64/latest.json";
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-const FEED_URL: &str = "https://update.vand.app/macos-x64/latest.json";
+const FEED_URL: &str = "https://raw.githubusercontent.com/koso-cc/vand-code/main/updates/macos-x64/latest.json";
 #[cfg(not(target_os = "macos"))]
-const FEED_URL: &str = "https://update.vand.app/windows-x64/latest.json";
+const FEED_URL: &str = "https://raw.githubusercontent.com/koso-cc/vand-code/main/updates/windows-x64/latest.json";
 const MAX_BYTES: usize = 16 * 1024;
 const INVALID: &str = "VandReleaseInvalid";
 const UNAVAILABLE: &str = "VandReleaseUnavailable";
@@ -103,7 +103,8 @@ pub(crate) async fn vand_check_update() -> Result<Release, &'static str> {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.split(';').next())
         .unwrap_or("");
-    if !content_type.trim().eq_ignore_ascii_case("application/json")
+    // GitHub raw serves .json as text/plain. Still validate the complete strict JSON schema.
+    if !["application/json", "text/plain"].iter().any(|mime| content_type.trim().eq_ignore_ascii_case(mime))
         || response
             .content_length()
             .is_some_and(|n| n > MAX_BYTES as u64)
