@@ -1,0 +1,12 @@
+{
+  "version": "1.0.0",
+  "published": true,
+  "signed": false,
+  "size": 189284781,
+  "sha256": "6eab1106cdd0385bc1f8270944d44675df741e003dedc45f7c936a160b973287",
+  "notes": [
+    "V& Code 首次公开发布，支持 Windows x64、Apple Silicon 和 Intel Mac。",
+    "浏览器授权，支持多分组和单一分组，按会话选择已授权模型分组。",
+    "此版没有发行者签名。安装前请核对 SHA-256，macOS 版未经 Apple 公证。"
+  ]
+}
