@@ -1,0 +1,47 @@
+name: macOS packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/**', 'src-tauri/**', 'packages/**', 'scripts/build-vand-macos.sh', 'package.json', 'pnpm-lock.yaml', '.github/workflows/macos.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    env:
+      CARGO_PROFILE_RELEASE_LTO: 'false'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '32'
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+      CARGO_BUILD_JOBS: '3'
+      NODE_OPTIONS: '--max-old-space-size=4608'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: 'src-tauri -> target'
+          cache-on-failure: true
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm run build:mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vand-code-macos-${{ matrix.arch }}
+          path: artifacts/VandCode-*-macos-${{ matrix.arch }}.dmg
+          if-no-files-found: error
+          compression-level: 0

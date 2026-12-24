@@ -1,0 +1,54 @@
+import { createContext, useCallback, useRef, type RefObject } from "react";
+import type { SlashCommandEntry } from "@/lib/ipc";
+import i18n from "@/lib/i18n";
+import { useSlashCommandStore } from "@/components/application/ai-chat/slash-commands";
+import { supportsWindowsVandOperations } from "../platform";
+import "./toolbox.copy";
+
+export const tools = ["memory", "code", "brief", "fix", "test", "fork", "review", "team", "roles", "backup"] as const;
+export type Tool = typeof tools[number];
+export type Command = Tool | "tools";
+const names: readonly Command[] = ["tools", ...tools];
+
+export const ToolboxEnabled = createContext(false);
+export type PanelRef = RefObject<(() => void) | null>;
+export type ToolRef = RefObject<((name: Command) => void) | null>;
+
+export function toolAvailable(name: Command): boolean {
+  return name !== "review" || supportsWindowsVandOperations();
+}
+
+function shadowed(name: Command, entries?: SlashCommandEntry[]) {
+  return entries?.some(row => row.name.replace(/^\//, "").toLowerCase() === name);
+}
+
+export function localCommand(value: string, entries?: SlashCommandEntry[]) {
+  const input = value.trim().toLowerCase();
+  return names.find(name => input === "/" + name && toolAvailable(name) && !shadowed(name, entries));
+}
+
+export function toolEntries(query: string, entries?: SlashCommandEntry[]): SlashCommandEntry[] {
+  const q = query.trim().toLowerCase();
+  return names.flatMap<SlashCommandEntry>(name => {
+    const description = i18n.t("vandTools:" + name);
+    return toolAvailable(name) && !shadowed(name, entries) && (name.includes(q) || description.toLowerCase().includes(q))
+      ? [{ name, description, source: "app", kind: "app" }] : [];
+  });
+}
+
+// Refs belong to one mounted conversation pane. No global event can open a
+// second copy of the tools in another split or consume its draft.
+export function useToolCommands(enabled: boolean, root: string, submit: (value: string) => void, setDraft: (value: string) => void) {
+  const open = useRef<((name: Command) => void) | null>(null);
+  const review = useRef<(() => void) | null>(null);
+  const team = useRef<(() => void) | null>(null);
+  const dispatch = useCallback((value: string) => {
+    const name = enabled && localCommand(value, useSlashCommandStore.getState().byRoot[root]?.entries);
+    if (!name) return submit(value);
+    // Never enqueue a local command, including when attachments are present.
+    if (!open.current) return;
+    setDraft("");
+    open.current(name);
+  }, [enabled, root, submit, setDraft]);
+  return { open, review, team, dispatch };
+}

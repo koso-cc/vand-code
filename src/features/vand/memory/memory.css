@@ -1,0 +1,123 @@
+.vand-memory {
+  display: grid;
+  gap: 0.875rem;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: var(--text-body-2-regular, 0.875rem);
+  line-height: 1.5;
+}
+
+.vand-memory p,
+.vand-memory h3,
+.vand-memory pre {
+  margin: 0;
+}
+
+.vand-memory__columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.vand-memory__fields,
+.vand-memory__field,
+.vand-memory__metadata,
+.vand-memory__preview {
+  display: grid;
+  min-width: 0;
+}
+
+.vand-memory__fields {
+  gap: 0.75rem;
+}
+
+.vand-memory__field {
+  gap: 0.25rem;
+  font-weight: 600;
+}
+
+.vand-memory__field textarea {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 0.625rem;
+  resize: vertical;
+  border: 1px solid var(--color-separator-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-background-primary-default);
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+}
+
+.vand-memory__field textarea:focus-visible {
+  outline: 2px solid var(--color-border-focus-ring);
+  outline-offset: 1px;
+}
+
+.vand-memory__field textarea[aria-invalid="true"] {
+  border-color: var(--color-text-error-primary);
+}
+
+.vand-memory__metadata,
+.vand-memory__preview {
+  gap: 0.5rem;
+}
+
+.vand-memory__metadata {
+  justify-items: start;
+}
+
+.vand-memory__preview {
+  padding: 0.75rem;
+  border: 1px solid var(--color-separator-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-background-secondary-default);
+}
+
+.vand-memory__preview h3 {
+  font-weight: 600;
+}
+
+.vand-memory__preview pre {
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vand-memory__hint,
+.vand-memory__error {
+  font-size: var(--text-caption-1-regular, 0.75rem);
+}
+
+.vand-memory__hint {
+  color: var(--color-text-secondary);
+}
+
+.vand-memory__hint:empty {
+  display: none;
+}
+
+.vand-memory__error {
+  color: var(--color-text-error-primary);
+}
+
+.vand-memory__footer,
+.vand-memory__actions,
+.vand-memory__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.vand-memory__footer,
+.vand-memory__confirm {
+  justify-content: space-between;
+  border-top: 1px solid var(--color-separator-border);
+  padding-top: 0.625rem;
+}
+
+.vand-memory__confirm[hidden] {
+  display: none;
+}

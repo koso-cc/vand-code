@@ -1,0 +1,46 @@
+<div align="center">
+
+# V& Code
+
+## [**vand.app**](https://vand.app)
+
+**[访问 VAND 主页](https://vand.app) · [下载桌面客户端](https://vand.app/download) · [GitHub Releases](https://github.com/koso-cc/vand-code/releases) · [使用与构建说明](VAND-CODE.md)**
+
+在自己的项目里与 AI 结对编程。支持 Windows x64、Apple Silicon 和 Intel Mac。
+
+</div>
+
+## 从一个项目开始
+
+1. 从 [vand.app](https://vand.app) 登录或注册，下载适合当前系统的 V& Code。
+2. 在桌面端发起浏览器授权。默认选择多分组，也可以仅授权一个可用分组。浏览器完成确认后返回客户端。
+3. 选择本地项目，查看模型和会话分组，输入任务。先阅读工具请求与文件差异，再决定是否批准。模型请求通过 VAND 网关，费用按账户和所选分组结算。
+4. 在账户面板查看用量，换设备时用“退出并撤销授权”。也可以从 [密钥管理](https://vand.app/keys) 撤销遗失设备的授权。
+
+## 安装与校验
+
+> [!IMPORTANT]
+> v1.0.0 的 Windows 文件没有 Authenticode 签名。Mac 应用仅有本地临时签名，没有 Apple Developer ID 签名或公证。系统可能拦截启动。请先核对发布来源和 SHA-256，遵循设备的安全策略。
+
+| 系统 | 发布文件 | 安装方式 |
+| --- | --- | --- |
+| Windows x64 | EXE 或 ZIP | 运行安装程序，或将 ZIP 完整解压后启动 `VandCode.exe` |
+| Mac · Apple Silicon | arm64 DMG | 打开映像，将 V& Code 拖入“应用程序” |
+| Mac · Intel | x64 DMG | 在“关于本机”中确认处理器类型，再选择 Intel 版 |
+
+在 [发布页](https://github.com/koso-cc/vand-code/releases) 下载对应文件与 `SHA256SUMS.txt`。Windows 用 `Get-FileHash -Algorithm SHA256 文件名`，macOS 用 `shasum -a 256 文件名`。请对照完整的 64 位十六进制值。客户端不会自动执行下载的安装包。
+
+## 能做什么
+
+- 按会话切换已授权分组，查看用量、余额及订阅信息。
+- 在项目中检索文件与符号，引用上下文，查看代码差异，使用终端诊断与 MCP 工具。
+- 将任务拆解为计划，恢复草稿，导出会话。Windows 还支持加密的变更审查记录、逐项撤销和团队工作树合并。
+- Windows 通过 DPAPI、macOS 通过钥匙串保存设备授权。项目和聊天记录包含工作内容，请妥善保管本地数据目录。提交任务前确认选中的上下文允许发送给模型服务。
+
+## 开发与许可
+
+详见 [本地构建](VAND-CODE.md#从源码构建) 和 [macOS 构建流程](.github/workflows/macos.yml)。仓库提供桌面端源码，不包含 VAND 的后端部署或账户数据。
+
+项目基于 [CC GUI v1.3.1](https://github.com/zhukunpenglinyutong/desktop-cc-gui/tree/00dcbe0a827f4cb7395bd91e2b1f966366c70871)，遵循 [MIT 许可](LICENSE)。配套的 [Codex CLI](https://github.com/openai/codex) 使用 [Apache-2.0](src-tauri/licenses/Codex-LICENSE.txt)。请保留 [声明](src-tauri/licenses/Codex-NOTICE.txt) 与 [第三方许可](THIRD_PARTY_NOTICES.md)。V& Code 由 VAND 独立维护，与上游项目无官方隶属关系。
+
+**[vand.app](https://vand.app) · [客户端下载](https://vand.app/download)**

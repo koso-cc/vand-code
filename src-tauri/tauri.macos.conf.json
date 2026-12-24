@@ -1,0 +1,12 @@
+{
+  "bundle": {
+    "resources": {
+      "resources/codex-runtime": "codex-runtime",
+      "licenses": "licenses"
+    },
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "signingIdentity": "-"
+    }
+  }
+}

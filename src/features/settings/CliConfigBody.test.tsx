@@ -1,0 +1,328 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type * as Platform from "@/lib/platform";
+
+const platform = vi.hoisted(() => ({ isWeb: false }));
+vi.mock("@/lib/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof Platform>()),
+  get isWeb() { return platform.isWeb; },
+}));
+vi.mock("@/lib/ipc", () => ({
+  ipc: {
+    // The bin-path / custom-models rows read AppSettings on mount.
+    getAppSettings: vi.fn(async () => ({ customModels: {} })),
+    updateAppSettings: vi.fn(async () => {}),
+    getOmpWorkspaceExtensions: vi.fn(),
+    setOmpWorkspaceExtensions: vi.fn(),
+  },
+}));
+// The auth section owns its own ipc state; CliConfigBody only places it.
+vi.mock("./PiFamilyAuthSection", () => ({
+  PiFamilyAuthSection: () => <div data-testid="pi-auth-section" />,
+}));
+
+import { CLI_DISPLAY_NAMES } from "@/components/foundations/icons/engine-brands";
+import i18n from "@/lib/i18n";
+import { ipc } from "@/lib/ipc";
+import { CliEngineSettingsCard } from "./CliEngineSettingsCard";
+import { CliConfigBody } from "./CliConfigBody";
+import type { CliConfigState } from "./useCliConfig";
+
+// React 18's act() requires this flag to be set by the test environment.
+declare global {
+  // eslint-disable-next-line no-var
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+function makeCli(over: Partial<CliConfigState> = {}): CliConfigState {
+  return {
+    t: i18n.t,
+    config: null,
+    engine: "pi",
+    error: null,
+    notice: null,
+    busy: false,
+    dialog: null,
+    setDialog: () => {},
+    pendingDelete: null,
+    setPendingDelete: () => {},
+    ccStatus: null,
+    currentId: "",
+    enabled: true,
+    entries: [],
+    officialActive: true,
+    officialEditing: false,
+    setOfficialEditing: () => {},
+    saveOfficialConfig: () => Promise.resolve(null),
+    mutate: vi.fn(),
+    activate: () => {},
+    saveProvider: () => {},
+    confirmDelete: () => {},
+    syncCcSwitch: vi.fn(),
+    importCcSwitchFile: vi.fn(),
+    dismissCcSwitch: () => {},
+    ...over,
+  } as CliConfigState;
+}
+
+describe("CliConfigBody disabled overlay", () => {
+  let container: HTMLDivElement;
+  let root: Root | null;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = null;
+  });
+
+  afterEach(async () => {
+    if (root) await act(async () => root?.unmount());
+    container.remove();
+  });
+
+  async function render(cli: CliConfigState) {
+    root = createRoot(container);
+    await act(async () => root?.render(<CliConfigBody cli={cli} />));
+  }
+
+  function overlay(): HTMLElement | null {
+    const text = i18n.t("settings.cliDisabledOverlay");
+    const node = Array.from(container.querySelectorAll("p")).find(
+      (p) => p.textContent === text,
+    );
+    return (node?.parentElement as HTMLElement) ?? null;
+  }
+
+  it("disabled: overlay keeps config and channels, the auth section is not mounted, the enable switch stays reachable", async () => {
+    await render(makeCli({ enabled: false }));
+
+    const mask = overlay();
+    expect(mask).not.toBeNull();
+    const wrapper = mask!.parentElement!;
+    // The mask is absolutely positioned over the wrapper, not inside a card.
+    expect(mask!.className).toContain("absolute");
+    expect(mask!.className).toContain("inset-0");
+
+    // Config rows stay visible under the mask; the auth section is not even
+    // mounted: it reads the CLI's credential store, and a disabled engine
+    // must not trigger that (the mask is visual only).
+    expect(wrapper.textContent).toContain(i18n.t("settings.cliOfficial"));
+    expect(container.querySelector("[data-testid='pi-auth-section']")).toBeNull();
+    expect(wrapper.textContent).toContain(i18n.t("settings.cliChannels"));
+
+    // The enable switch sits above the mask, still reachable.
+    const enableTitle = i18n.t("settings.cliEnableTitle", { name: "PI CLI" });
+    expect(wrapper.textContent).not.toContain(enableTitle);
+    expect(container.textContent).toContain(enableTitle);
+  });
+
+  it("enabled: no overlay is rendered", async () => {
+    await render(makeCli({ enabled: true }));
+    expect(overlay()).toBeNull();
+    expect(container.querySelector("[data-testid='pi-auth-section']")).not.toBeNull();
+  });
+});
+
+describe("CliEngineSettingsCard official edit entry", () => {
+  let container: HTMLDivElement;
+  let root: Root | null;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = null;
+  });
+
+  afterEach(async () => {
+    if (root) await act(async () => root?.unmount());
+    container.remove();
+  });
+
+  async function render(cli: CliConfigState) {
+    root = createRoot(container);
+    await act(async () => root?.render(<CliConfigBody cli={cli} />));
+  }
+
+  function editButton(): HTMLButtonElement {
+    const label = i18n.t("settings.cliEdit");
+    const button = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === label,
+    );
+    expect(button).toBeDefined();
+    return button as HTMLButtonElement;
+  }
+
+  it("file-managed engine: 编辑 stays available while a custom channel is current", async () => {
+    await render(makeCli({ engine: "claude", officialActive: false, currentId: "chan-a" }));
+    expect(editButton().disabled).toBe(false);
+  });
+
+  it("file-managed engine: 编辑 opens the generic editor when 官方配置 is active", async () => {
+    const setOfficialEditing = vi.fn();
+    await render(makeCli({ engine: "claude", officialActive: true, setOfficialEditing }));
+    expect(editButton().disabled).toBe(false);
+    await act(async () => editButton().click());
+    expect(setOfficialEditing).toHaveBeenCalledWith(true);
+  });
+
+  it("pi/omp: 编辑 is never gated (files are not cc-gui-managed)", async () => {
+    await render(makeCli({ engine: "pi", officialActive: false, currentId: "chan-a" }));
+    expect(editButton().disabled).toBe(false);
+  });
+
+  it("dsh: no official config row at all (no native config file)", async () => {
+    await render(makeCli({ engine: "dsh" }));
+    expect(container.textContent).not.toContain(i18n.t("settings.cliOfficial"));
+  });
+
+  it("codex: one path row (config home), not a separate binary override", async () => {
+    await render(makeCli({ engine: "codex" }));
+    expect(container.textContent).toContain(
+      i18n.t("settings.cliCustomHome", { name: CLI_DISPLAY_NAMES.codex }),
+    );
+    expect(container.textContent).not.toContain(i18n.t("settings.cliCustomPathUnset"));
+  });
+
+  it("claude: does not show a Codex config-home row", async () => {
+    await render(makeCli({ engine: "claude" }));
+    expect(container.textContent).not.toContain(
+      i18n.t("settings.cliCustomHome", { name: CLI_DISPLAY_NAMES.codex }),
+    );
+  });
+});
+
+describe("workspace extension switches", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const read = vi.mocked(ipc.getOmpWorkspaceExtensions);
+  const write = vi.mocked(ipc.setOmpWorkspaceExtensions);
+
+  beforeEach(() => {
+    platform.isWeb = false;
+    read.mockReset().mockResolvedValue(false);
+    write.mockReset().mockImplementation(async (enabled) => enabled);
+    vi.mocked(ipc.updateAppSettings).mockClear();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  async function render(over: Partial<CliConfigState> = {}) {
+    await act(async () => root.render(<CliEngineSettingsCard cli={makeCli(over)} onEditOfficial={() => {}} />));
+  }
+
+  function toggle() {
+    return container.querySelector<HTMLInputElement>('[data-setting-anchor="cliWorkspaceExtensions"] input[role="switch"]')!;
+  }
+
+  it("persists OMP separately from app settings and reads it on remount", async () => {
+    await render({ engine: "omp" });
+    expect(toggle().checked).toBe(false);
+    await act(async () => toggle().click());
+    expect(write).toHaveBeenCalledWith(true);
+    expect(toggle().checked).toBe(true);
+    await render({ engine: "pi" });
+    read.mockResolvedValueOnce(true);
+    await render({ engine: "omp" });
+    expect(toggle().checked).toBe(true);
+    await act(async () => toggle().click());
+    expect(write).toHaveBeenLastCalledWith(false);
+    expect(toggle().checked).toBe(false);
+    expect(ipc.updateAppSettings).not.toHaveBeenCalled();
+  });
+
+  it("disables pending saves and allows retry after a rejected write", async () => {
+    const pending = Promise.withResolvers<boolean>();
+    write.mockReturnValueOnce(pending.promise);
+    await render({ engine: "omp" });
+    await act(async () => toggle().click());
+    expect(toggle().disabled).toBe(true);
+    expect(toggle().checked).toBe(false);
+    await act(async () => pending.reject(new Error("read-only")));
+    expect(toggle().disabled).toBe(false);
+    expect(toggle().checked).toBe(false);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(i18n.t("settings.cliWorkspaceExtensionsSaveFailed"));
+    await act(async () => toggle().click());
+    expect(toggle().checked).toBe(true);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("shows the committed state after losing the write reply", async () => {
+    await render({ engine: "omp" });
+    write.mockRejectedValueOnce(new Error("no reply"));
+    read.mockResolvedValueOnce(true);
+    await act(async () => toggle().click());
+    expect(toggle().checked).toBe(true);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it.each([true, false])("shows the committed value %s when a change was declined", async (committed) => {
+    read.mockResolvedValue(committed);
+    await render({ engine: "omp" });
+    write.mockResolvedValueOnce(committed);
+    await act(async () => toggle().click());
+    expect(write).toHaveBeenCalledWith(!committed);
+    expect(toggle().checked).toBe(committed);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(i18n.t("settings.cliWorkspaceExtensionsSaveFailed"));
+  });
+
+  it("does not change a newly mounted switch when a previous load finishes", async () => {
+    const pending = Promise.withResolvers<boolean>();
+    read.mockReturnValueOnce(pending.promise);
+    await render({ engine: "omp" });
+    expect(toggle().disabled).toBe(true);
+    await act(async () => toggle().click());
+    expect(write).not.toHaveBeenCalled();
+    await render({ engine: "pi" });
+    await render({ engine: "omp" });
+    await act(async () => pending.resolve(true));
+    expect(toggle().disabled).toBe(false);
+    expect(toggle().checked).toBe(false);
+  });
+
+  it.each(["initial", "readback"])("shows an unknown state on %s read failure", async (phase) => {
+    if (phase === "readback") {
+      await render({ engine: "omp" });
+      write.mockRejectedValueOnce(new Error("no reply"));
+    }
+    read.mockRejectedValueOnce(new Error("unavailable"));
+    if (phase === "readback") await act(async () => toggle().click());
+    else await render({ engine: "omp" });
+    expect(toggle().disabled).toBe(true);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(i18n.t("settings.cliWorkspaceExtensionsUnknown"));
+    await act(async () => toggle().click());
+    expect(write).toHaveBeenCalledTimes(phase === "readback" ? 1 : 0);
+  });
+
+  it.each([{ enabled: false }, { busy: true }])("blocks keyboard or pointer changes when the CLI is unavailable: %j", async (over) => {
+    await render({ engine: "omp", ...over });
+    expect(toggle().disabled).toBe(true);
+    await act(async () => toggle().click());
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("omits the OMP permission on Web without reading it", async () => {
+    platform.isWeb = true;
+    await render({ engine: "omp" });
+    expect(toggle()).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("does not offer the workspace-scoped Pi trust action as a global switch", async () => {
+    await render({ engine: "pi" });
+    expect(toggle()).toBeNull();
+  });
+
+  it("does not offer the extension switch for unrelated engines", async () => {
+    await render({ engine: "claude" });
+    expect(toggle()).toBeNull();
+  });
+});

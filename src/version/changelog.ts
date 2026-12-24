@@ -1,0 +1,188 @@
+/**
+ * Release notes shown in the release-notes center tab (ReleaseNotesPane).
+ * Newest first. Keep the Chinese and English notes for each release.
+ * The tab shows Korean first when a Korean translation is available.
+ */
+
+export interface ChangelogEntry {
+  version: string;
+  date: string;
+  content: {
+    en: string;
+    zh: string;
+    ko?: string;
+  };
+}
+
+/** 版本号比较：两边都去掉可选前缀 v，忽略大小写。 */
+export function sameVersion(a: string, b: string): boolean {
+  return a.trim().replace(/^v/i, "").toLowerCase() === b.trim().replace(/^v/i, "").toLowerCase();
+}
+
+/** 本地版本记录里与 `version` 同名的条目；没有就是没有——不回落相邻版本，
+ *  否则会把 v1.0.7 的说明挂在 v1.0.8 的标题下。 */
+export function changelogEntryFor(version: string): ChangelogEntry | undefined {
+  return CHANGELOG_DATA.find((entry) => sameVersion(entry.version, version));
+}
+
+export const CHANGELOG_DATA: ChangelogEntry[] = [
+  {
+    version: "1.0.0",
+    date: "2026-12-24",
+    content: {
+      zh: `**V& Code v1.0.0 · 正式版（2026-12-24）**
+- 首个正式版面向 macOS 和 Windows。使用 VAND.APP 账号连接 Codex、选择模型和计费分组，并在账户中心查看用量。
+- 在本地项目中对话、查找和编辑代码，使用终端诊断、会话备份与可选的草稿恢复。
+- 在「关于」访问 VAND.APP 官网、正式下载页和 GitHub 项目。在「应用版本」手动检查更新，下载对应平台的安装包并在安装前核对 SHA-256。
+- 任务审查记录、补丁撤销、检查点恢复和团队改动整合可在 Windows 桌面端使用。`,
+      en: `**V& Code v1.0.0 · First public release (2026-12-24)**
+- The desktop app is available for macOS and Windows. Connect to Codex with your VAND.APP account, choose a model and billing group, and track usage in the account center.
+- Chat in local projects, find and edit code, and use terminal diagnostics, conversation backups, and optional draft recovery.
+- Open the VAND.APP website, official downloads, and the GitHub repository from About. Check for updates manually in App Version, download the installer for your platform, and verify its SHA-256 before installing.
+- Task review records, patch undo, checkpoint restore, and team change integration are available on Windows desktop.`,
+      ko: `**V& Code v1.0.0 · 첫 정식 릴리스 (2026-12-24)**
+- macOS와 Windows를 지원합니다. VAND.APP 계정으로 Codex에 연결하고 모델과 과금 그룹을 선택하며 계정 센터에서 사용량을 확인할 수 있습니다.
+- 로컬 프로젝트에서 채팅하고 코드를 검색하거나 편집할 수 있습니다. 터미널 진단, 대화 백업, 선택형 초안 복구도 제공합니다.
+- 정보 화면에서 VAND.APP 공식 사이트, 공식 다운로드 페이지, GitHub 저장소를 열 수 있습니다. 앱 버전에서 업데이트를 직접 확인하고, 운영체제에 맞는 설치 파일을 내려받아 설치 전에 SHA-256을 확인하세요.
+- 작업 검토 기록, 패치 되돌리기, 체크포인트 복원, 팀 변경사항 통합은 Windows 데스크톱에서 사용할 수 있습니다.`,
+    },
+  },
+  {
+    version: "0.9.0",
+    date: "2026-12-24",
+    content: {
+      zh: `**V& Code v0.9.0 · Windows 内测（2026-12-24）**
+- 编辑器支持本地代码补全。在 /code 中跨文件查找文本和符号，从终端诊断跳到相关代码行。
+- 在 MCP 面板筛选服务与检查状态。在 /roles 选择角色模板，团队成员也能追加职责说明。
+- 在 /backup 预览对话，选择消息导出 Markdown 或 JSON。打开 JSON 后可把选中的文字追加到草稿。
+- 按项目选择是否在本机保存草稿副本，用于意外关闭后的恢复。默认关闭，不会自动发送。`,
+      en: `**V& Code v0.9.0 · Windows private preview (2026-12-24)**
+- Local code completion in the editor. Find text and symbols across files with /code or jump from terminal diagnostics to source lines.
+- Filter MCP services and check results. Use /roles for role templates or add a brief to a team member's assignment.
+- Preview conversations with /backup and export selected messages to Markdown or JSON. Reopen JSON files to append text to a draft.
+- Opt in per project to keep local draft copies for recovery after unexpected exits. Disabled by default. Nothing is sent automatically.`,
+    },
+  },
+  {
+    version: "0.8.0",
+    date: "2026-12-24",
+    content: {
+      zh: `**V& Code v0.8.0 · Windows 内测（2026-12-24）**
+- 输入 /tools 打开工具箱。项目记忆按账号和项目保存，选用后加入草稿。
+- 搜索文件并跳到指定行，在编辑器里修改代码。把截图与文本节选整理成可预览的需求。
+- 从失败记录整理修复草稿，用 /test 准备复验。提交前可编辑，不会自动运行测试。
+- 搜索已加载的提问，预览答复后从指定轮次分叉。保留原会话，不回滚文件。`,
+      en: `**V& Code v0.8.0 · Windows private preview (2026-12-24)**
+- Open the toolbox with /tools. Keep project memory per account and workspace and add it to drafts on demand.
+- Jump to a file and line in the editor. Combine screenshots and text excerpts into a task brief.
+- Draft a fix from a failed check and prepare verification with /test. Review before sending. Tests never run automatically from the toolbox.
+- Search loaded prompts, preview a reply and branch from that turn. The original conversation and project files stay intact.`,
+    },
+  },
+  {
+    version: "0.7.0",
+    date: "2026-12-24",
+    content: {
+      zh: `**V& Code v0.7.0 · Windows 内测（2026-12-24）**
+- 输入共同目标，可付费生成可编辑的分工草案。确认前不会启动成员任务。
+- 独立任务并行执行，后续成员按依赖顺序启动，在自己的工作树接收前置改动。可追加联合测试。
+- 每名成员可单独选择模型和授权分组。查看已上报的 Token 用量，支持的固定分组显示预估费用。
+- 选择已完成成员，预览文本差异和冲突。确认后写入主工作区，不自动暂存、提交或推送。`,
+      en: `**V& Code v0.7.0 · Windows private preview (2026-12-24)**
+- Generate an editable task breakdown from a shared goal with a billable request. Review it before starting the team.
+- Run independent assignments in parallel and pass upstream changes into dependent worktrees. Add a combined test task.
+- Select a model and authorized billing group per member. Review reported tokens and cost estimates for supported fixed routes.
+- Preview changes and conflicts from selected members. Confirm before writing text files to the main workspace. No automatic staging, commits or pushes.`,
+    },
+  },
+  {
+    version: "0.6.0",
+    date: "2026-12-24",
+    content: {
+      zh: `**V& Code v0.6.0 · Windows 内测（2026-12-24）**
+- 在“多 Agent 协作”中安排 2 至 4 个并行任务。每个任务使用独立会话和 Git 工作树，按主会话的模型和计费分组分别计费。
+- 启动前核对基准提交和任务分工。未提交内容不会复制，完成后保留各分支和目录，方便逐项审查。
+- 引擎上报执行计划时，可查看各步骤进度并停止本轮运行。
+- Windows 任务通知隐藏消息正文和项目路径，设置中可测试提醒。`,
+      en: `**V& Code v0.6.0 · Windows private preview (2026-12-24)**
+- Assign 2 to 4 parallel tasks. Each task uses a separate session and Git worktree. Each run is billed separately using the selected model and billing group.
+- Review the base commit and assignments before launch. Local edits stay in the source project. Branches and worktrees remain available for review.
+- Follow steps reported by the engine and stop the current run from its execution plan.
+- Windows task alerts hide conversation text and project paths. Test notifications in Settings.`,
+    },
+  },
+  {
+    version: "0.5.0",
+    date: "2026-12-24",
+    content: {
+      zh: `**V& Code v0.5.0 · Windows 内测（2026-12-24）**
+- 在任务审查中勾选多个文件，预览恢复范围。确认时重新检查，遇到冲突会列出路径并阻止整批写入。
+- 检查点和审查仅覆盖可验证的文件补丁，终端命令直接写入的内容不在范围内。
+- 在任务中心按项目和状态查看任务，返回原会话，停止运行中的任务或取消排队。
+- 在上下文面板查看引擎报告的用量与文件引用，可手动压缩并继续原会话。`,
+      en: `**V& Code v0.5.0 · Windows private preview (2026-12-24)**
+- Select multiple files in Task review and preview the restore. All files are rechecked on confirmation. Conflicting paths block the entire batch.
+- Checkpoints cover verified file patches. Arbitrary terminal writes are outside its scope.
+- Filter tasks by project and status, return to a conversation, stop a running task or cancel a queued request.
+- Inspect reported context usage and file references, start compaction and continue the conversation.`,
+    },
+  },
+  {
+    version: "0.4.0",
+    date: "2026-12-24",
+    content: {
+      zh: `**V& Code v0.4.0 · Windows 内测（2026-12-24）**
+- 按项目查看任务历史，筛选会话。
+- 按文件审查 Codex 回报的新增、修改和删除，查看对应差异。
+- 保留改动时不暂存。确认后可撤销已核实的单文件改动，文件后续变化时会阻止撤销，避免覆盖。
+- 审查仅覆盖可验证的文件补丁，任意终端写入不在覆盖范围内。`,
+      en: `**V& Code v0.4.0 · Windows private preview (2026-12-24)**
+- Browse task history by project and filter sessions.
+- Review file additions, modifications, and deletions reported by Codex, with a diff for each file.
+- Keep changes without staging them. Confirm before reverting a verified change to a single file. If the file has changed since verification, the revert is blocked.
+- Review covers verifiable file patches only. Arbitrary terminal writes are outside its scope.`,
+    },
+  },
+  {
+    version: "0.3.0",
+    date: "2026-12-24",
+    content: {
+      zh: `**V& Code v0.3.0**
+- 将常用模型和计费分组一起设为项目默认，新会话沿用选择，已有对话保持原样。
+- 浏览器授权增加倒计时，并区分超时、浏览器和本机授权文件错误。
+- 在账户中心直接调整已授权分组。重新授权前会要求确认撤销原授权。
+- 点击消费柱状图查看单日消费、请求和 Token 数，复制近七天明细到表格。
+- 在本机设置每日消费提醒，达到金额时显示提示。提醒不限制扣费。
+- 一键复制不含账号、密钥或路径的连接诊断结果。
+- “应用版本”支持手动检查及可选的启动检查，保留本机更新记录。测试版不公开下载。`,
+      en: `**V& Code v0.3.0**
+- Set a default model and billing group for new conversations in a project. Existing chats keep their own selections.
+- See the remaining browser sign-in time and targeted troubleshooting hints.
+- Change authorized groups from the account center after confirming revocation.
+- Select a day to inspect charges, requests and tokens. Copy the seven-day breakdown into a spreadsheet.
+- Set a local daily spend alert. Alerts do not cap charges.
+- Copy diagnostic status without an account, credential or local path.
+- Check for releases manually or opt into startup checks. This preview is private.`,
+    },
+  },
+  {
+    version: "0.2.0",
+    date: "2026-12-24",
+    content: {
+      zh: `**V& Code v0.2.0**
+- 按厂商、授权分组和能力搜索模型，查阅参考价格，收藏常用模型或设为项目默认。
+- 会话可自动选组或指定授权分组。固定分组不可用时不会跨组计费。
+- 账户中心显示近 7 天用量、余额提醒、授权分组及连接诊断。
+- 主界面统一使用 V& Code 品牌。
+- VAND.APP 账号入口保留在侧栏，设置中显示本机已安装版本。
+- 移除上游社区、社交媒体、文档、反馈和过期版本宣传入口。`,
+      en: `**V& Code v0.2.0**
+- Search models, compare reference rates, save favorites and set a project default.
+- Choose automatic routing or keep a conversation in one authorized group.
+- View seven days of usage, credit alerts, device grants and connection diagnostics.
+- The main interface now uses the V& Code brand.
+- The VAND.APP account entry remains in the sidebar, and Settings shows the installed version.
+- Removed upstream community, social, documentation, feedback, and outdated release-promotion links.`,
+    },
+  },
+];

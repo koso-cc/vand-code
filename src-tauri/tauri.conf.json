@@ -1,0 +1,67 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "V& Code",
+  "version": "1.0.0",
+  "identifier": "app.vand.code",
+  "build": {
+    "beforeDevCommand": "node scripts/dev-frontend.mjs",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "macOSPrivateApi": true,
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' blob: pluginasset: http://pluginasset.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost ccgui-asset: http://ccgui-asset.localhost pluginasset: http://pluginasset.localhost https:; connect-src 'self' ipc: http://ipc.localhost pluginasset: http://pluginasset.localhost; frame-src 'self' ccgui-preview: http://ccgui-preview.localhost; media-src 'self' blob: pluginasset: http://pluginasset.localhost; font-src 'self' data:",
+      "assetProtocol": {
+        "enable": true,
+        "scope": {
+          "allow": [
+            "$HOME/**"
+          ],
+          "deny": [
+            "$HOME/.ssh/**",
+            "$HOME/.aws/**",
+            "$HOME/.gnupg/**",
+            "$HOME/.ccgui-next/**",
+            "$HOME/.vand-code/**"
+          ]
+        }
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "resources": {
+      "resources/agent-catalogs": "agent-catalogs",
+      "resources/skills": "skills",
+      "../LICENSE": "licenses/CC-GUI.txt",
+      "../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md"
+    },
+    "createUpdaterArtifacts": false,
+    "targets": "all",
+    "linux": {
+      "rpm": {
+        "compression": {
+          "type": "zstd",
+          "level": 3
+        },
+        "depends": [
+          "webkit2gtk4.1",
+          "gtk3",
+          "libappindicator-gtk3",
+          "librsvg2"
+        ]
+      }
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ]
+  },
+  "mainBinaryName": "VandCode"
+}

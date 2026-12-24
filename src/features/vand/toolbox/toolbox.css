@@ -1,0 +1,48 @@
+/* Keep project actions quiet and give the single tool entry a clear accent. */
+.vr-trigger-row:has(.vt-launch) > button:not(.vt-launch):not(:hover):not([aria-expanded=true]) {
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+.vr-trigger-row > .vt-launch { margin-inline-start: auto; }
+.vt-panel { min-width: 0; }
+.vt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: .625rem;
+}
+.vt-grid button, .vt-turn {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  padding: .85rem;
+  border: 1px solid var(--color-border-button-default);
+  border-radius: .75rem;
+  min-width: 0;
+  text-align: start;
+  cursor: pointer;
+}
+.vt-grid svg { flex: none; color: var(--color-status-blue-text); }
+.vt-grid code, .vt-turn code {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-size: .75rem;
+  font-weight: 400;
+}
+.vt-grid code { margin-inline-start: auto; }
+.vt-grid button:hover, .vt-turn:hover:not(:disabled) { background: var(--color-background-secondary-default); }
+.vt-turn { width: 100%; padding: .55rem .75rem; border-color: transparent; }
+.vt-turn:disabled { opacity: .55; cursor: default; }
+.vt-turn[aria-pressed=true] { background: var(--color-status-blue-background); color: var(--color-status-blue-text); }
+.vt-input {
+  width: 100%;
+  min-width: 0;
+  padding: .55rem .75rem;
+  border: 1px solid var(--color-border-button-default);
+  border-radius: .5rem;
+  background: var(--color-background-primary-default);
+  resize: vertical;
+}
+.vt-grid button:focus-visible, .vt-turn:focus-visible, .vt-input:focus-visible {
+  outline: 2px solid var(--color-border-focus-ring);
+  outline-offset: -2px;
+}

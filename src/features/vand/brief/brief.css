@@ -1,0 +1,93 @@
+.vand-brief {
+  --brief-ink: var(--color-text-primary, #131722);
+  --brief-muted: var(--color-text-secondary, #626b7e);
+  --brief-border: var(--color-border-button-default, #e6e8ef);
+  --brief-surface: var(--color-background-primary-default, #fff);
+  --brief-inset: var(--color-background-secondary-default, #f5f6f9);
+  --brief-focus: var(--color-border-focus-ring, #3469c8);
+  --brief-error: var(--color-text-error-primary, #b83730);
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  color: var(--brief-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.vand-brief :is(p, ul, h3, pre) { margin: 0; }
+.vand-brief h3, .vand-brief label { font-size: 13px; font-weight: 600; }
+.vand-brief .brief-heading, .vand-brief .brief-actions, .vand-brief .brief-file-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.vand-brief .brief-heading, .vand-brief .brief-file-heading { justify-content: space-between; }
+.vand-brief .brief-actions { justify-content: flex-end; }
+.vand-brief .brief-files, .vand-brief .brief-editor, .vand-brief .brief-file {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.vand-brief .brief-note { color: var(--brief-muted); font-size: 12px; }
+.vand-brief .brief-problem { color: var(--brief-error); font-size: 12px; overflow-wrap: anywhere; }
+.vand-brief .brief-file-list { display: grid; gap: 6px; list-style: none; padding: 0; }
+.vand-brief .brief-file {
+  padding: 8px 10px;
+  border: 1px solid var(--brief-border);
+  border-radius: 8px;
+  background: var(--brief-inset);
+}
+.vand-brief .brief-file-heading bdi, .vand-brief figcaption { overflow-wrap: anywhere; }
+.vand-brief summary { cursor: pointer; color: var(--brief-muted); }
+.vand-brief pre {
+  padding: 6px 0;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.vand-brief img {
+  display: block;
+  max-width: 100%;
+  max-height: 160px;
+  object-fit: contain;
+  border-radius: 5px;
+}
+.vand-brief .brief-existing {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 105px), 1fr));
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+.vand-brief figure { margin: 0; min-width: 0; }
+.vand-brief figure img { max-height: 64px; }
+.vand-brief figcaption { margin-top: 3px; font-size: 11px; color: var(--brief-muted); }
+.vand-brief textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--brief-border);
+  border-radius: 8px;
+  background: var(--brief-surface);
+  color: inherit;
+  font: inherit;
+}
+.vand-brief textarea::placeholder { color: var(--brief-muted); }
+.vand-brief button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--brief-border);
+  border-radius: 7px;
+  color: inherit;
+  background: var(--brief-surface);
+  font: inherit;
+  cursor: pointer;
+}
+.vand-brief button:enabled:hover { background: var(--brief-inset); }
+.vand-brief button.brief-primary { color: var(--color-text-white, white); background: var(--color-button-primary, #2563eb); border-color: transparent; }
+.vand-brief button.brief-primary:enabled:hover { opacity: .86; }
+.vand-brief button.brief-remove { min-height: 28px; padding: 2px 8px; font-size: 12px; }
+.vand-brief button:disabled { opacity: .5; cursor: default; }
+.vand-brief :is(button, textarea, summary):focus-visible { outline: 2px solid var(--brief-focus); outline-offset: 2px; }
+
