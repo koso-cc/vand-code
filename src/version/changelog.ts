@@ -27,6 +27,27 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.1.0",
+    date: "2026-12-25",
+    content: {
+      zh: `**V& Code v1.1.0 · 客户反馈与错误记录**
+- 在「设置 → 客户反馈」私密提交问题或建议，获得反馈编号。可先预览并附上一条错误摘要。
+- 客户端在本机合并重复错误，保留最近 30 天内的 100 组记录。可随时清空。
+- 自动发送统计默认关闭。开启后，仅发送新增错误的类型、定位标识、版本、平台、次数和时间，不含对话、代码、路径或原始错误信息。
+- Windows 包未签名，macOS 包未经 Apple 公证。请核对 SHA-256。`,
+      en: `**V& Code v1.1.0 · Feedback and error history**
+- Send a private report from Settings → Feedback and receive a reference number. Preview and optionally attach one error summary.
+- Repeated errors are grouped locally. Keep up to 100 groups for 30 days or clear the history at any time.
+- Automatic reporting is off by default. Opt in to share only new error categories, location identifiers, versions, platforms, counts and times. No chats, code, paths or raw errors are sent automatically.
+- Windows downloads are unsigned. macOS downloads are not notarized. Verify SHA-256 before installing.`,
+      ko: `**V& Code v1.1.0 · 피드백 및 오류 기록**
+- 설정에서 비공개 피드백을 보내고 접수 번호를 확인하세요. 오류 요약 한 건을 미리 보고 첨부할 수 있습니다.
+- 최근 30일간 최대 100개 그룹의 오류를 기기에 기록하며 언제든 삭제할 수 있습니다.
+- 자동 전송은 기본적으로 꺼져 있습니다. 동의 후 발생한 오류의 유형, 위치 식별자, 버전, 플랫폼, 횟수 및 시간만 전송합니다.
+- Windows 파일은 서명되지 않았으며 macOS 파일은 공증되지 않았습니다. SHA-256을 확인하세요.`,
+    },
+  },
+  {
     version: "1.0.0",
     date: "2026-12-24",
     content: {

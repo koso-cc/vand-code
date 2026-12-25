@@ -75,6 +75,11 @@
 
 ## 3. 状态与可用性
 
+- **客户反馈入口与搜索**。设置首组中，「客户反馈」紧随「通用」，中文、英文、韩文同步提供独立菜单。`sections.tsx` 按需加载 `src/features/vand/feedback/FeedbackSection.tsx`。`builtin-search.ts` 登记 `category`、`message`、`diagnostic`、`autoSend`、`journal` 五个定位锚点，覆盖类型、描述、摘要预览、自动发送同意、本地记录与清空，支持三语关键词检索和行高亮。回归为 `builtin-search.test.tsx`、`SettingsPage.test.tsx`。
+- **客户反馈表单与回执**。`FeedbackSection.tsx` 复用设置卡片及基础 Select、TextArea、Checkbox、Switch、Button。类型提供 `bug` / `suggestion` / `other`，描述须含非空内容，按 Unicode 字符计数且最多 2000 字符。页面醒目提示严禁敏感信息，并明确反馈与所选摘要私密发送给 vand.app 管理员。提交要求已登录，发送期间锁定本次内容并同步防重复提交，成功展示工单回执编号并清空已发送描述与附件选择，失败保留描述和附件，以三语固定提示呈现 `auth` / `invalid` / `limited` / `network` 状态。回归为 `FeedbackSection.test.tsx`。
+- **可选 BUG 摘要与本地记录**。附件初始未勾选，须用户主动选择，最多附带一条。勾选后显示记录选择器和摘要预览，展开/收起复用 `Collapsible`（200ms）。选择依据来源、类别、位置标识、版本和平台保持稳定，后续新增记录保持已有选择。记录列表按 `lastAt` 降序展示来源、类别、位置标识、版本、平台、次数、首次及最近时间，提供清空本地记录操作，清空后取消附件选择。界面通过 `getBugEntries` / `subscribeBugs` 获取快照。
+- **自动发送 BUG 统计同意**。开关读取 `getConsent` 并通过 `subscribeConsent` 同步，用户主动操作才调用 `setConsent`。默认关闭，启用要求已登录，只对同意后新增的错误统计生效，用户可随时关闭。说明列明上报的来源、类别、位置标识、版本、平台、次数及时间，以及排除的代码、原始错误、对话和文件路径。保存失败就地显示固定提示。界面仅消费 `./service.ts` 与 `./journal.ts` 的公共契约，上报流程由 service 负责。
+
 - **重复启动**　已有实例运行时，再次启动只唤起已有主窗口。粘贴图片清理、OMP 临时工具配置恢复和 Codex 未完成写入恢复只由主实例执行。
 - **超出缓存的早到回复**　若发送确认前的事件超出缓存，结束或报错后自动补读原生历史。排队消息或后台续答已接手时，等会话空闲再补读。补读保留本轮错误提示，迟到的历史页不能盖掉新一轮消息。
 - **Codex 压缩历史升级**　从 v1.3.0 升级后，重新核对 Codex 压缩标记与回答所属轮次，更新侧栏计数、预览与搜索结果。保留自定义标题，文件不变时不重复重建。
@@ -432,6 +437,8 @@ Windows 桌面端在「发送系统通知」下提供「通知提示音」开关
 - **启动占位与失败面板固定在视口（`position: fixed; inset: 0`），不依赖祖先高度**：`html/body/#root` 的 `height: 100%` 写在 `src/index.css` 里，只在应用样式到位后生效。打包版里它是 `<head>` 中阻塞首帧的样式表，首帧即已生效；开发模式（`pnpm dev`，Vite 由 JS 注入样式）和 bundle 样式加载失败时则没有它，`#root` 是 auto 高，占位若用 `height: 100%` 会塌成内容高、贴在窗口顶部——开发模式表现为每次启动先贴顶再跳到中间，样式加载失败时失败面板缩在顶部。失败面板另加 `overflow: auto` + `justify-content: safe center`：长错误超出视口时从顶部排列并可滚动，标题不会被推出可视区。
 
 ## 6. 破坏性操作
+
+- **清空本地 BUG 记录**。`FeedbackSection.tsx` 的清空按钮复用 `ConfirmDialog`，确认后调用 `clearBugEntries` 并取消本次附件选择，取消时保留记录与选择。清空结果或失败在记录区就地反馈。
 
 - 不可逆操作（删除、卸载、丢弃改动、断开授权）先确认：`ConfirmDialog`（`src/components/dialogs.tsx`），危险确认按钮用 `variant="danger"`。
 - 由指针发起的行内破坏性操作可以用 `ConfirmPopover`，让确认贴近光标。

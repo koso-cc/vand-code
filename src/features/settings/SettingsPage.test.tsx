@@ -228,6 +228,7 @@ describe("SettingsPage system rail", () => {
 
     expect(itemsUnder("settings.groupSystem")).toEqual([
       i18n.t("settings.general"),
+      i18n.t("settings.feedback"),
       i18n.t("settings.webAccess"),
       i18n.t("shortcuts.sectionTitle"),
       i18n.t("settings.agents"),

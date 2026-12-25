@@ -7,6 +7,7 @@ import { APP_VERSION } from "@/version/app-version";
 import type { Profile } from "./billing";
 import { AccountCenter } from "./AccountCenter";
 import { VAND_HOME_URL } from "./links";
+import { connectFeedback } from "./feedback/service";
 import "./copy";
 import "./vand.css";
 
@@ -80,6 +81,10 @@ export function VandGate({ children }: { children: ReactNode }) {
   const [cancelling, setCancelling] = useState(false);
   const sequence = useRef(0);
   const connecting = useRef(false);
+
+  useEffect(() => {
+    if (account && !isWeb) return connectFeedback();
+  }, [account?.email, account?.expires_at]);
 
   useEffect(() => {
     if (isWeb) return;

@@ -158,6 +158,7 @@ pub fn run() {
         .setup(|app| {
             // Only the primary process can treat shared files as crash leftovers.
             // A secondary launch must not discard pending uploads or live MCP entries.
+            vand::feedback::install_panic_marker();
             engine::images::sweep_pasted_images();
             computer_use::sweep_mcp_injections();
             history::codex_image_budget::recover_interrupted_writes();
@@ -393,6 +394,9 @@ pub fn run() {
             vand::vand_models,
             vand::vand_plaza,
             vand::vand_diagnose,
+            vand::feedback::vand_feedback_context,
+            vand::feedback::vand_submit_feedback,
+            vand::feedback::vand_take_panic_marker,
             vand_release::vand_check_update,
             vand_team::vand_team_base,
             vand_team::vand_team_tree,

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearBugEntries, getBugEntries, subscribeNewBugs } from "@/features/vand/feedback/journal";
 import {
   clearCrashReports,
   createCrashReport,
@@ -8,6 +9,7 @@ import {
   getCrashSnapshot,
   installGlobalCrashHandlers,
   LAST_CRASH_STORAGE_KEY,
+  publishCrash,
   reportCrash,
   setCrashAppVersion,
   subscribeCrashes,
@@ -18,6 +20,12 @@ describe("crash store", () => {
     localStorage.clear();
     setCrashAppVersion(undefined);
     clearCrashReports();
+    clearBugEntries();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it("normalizes an Error and persists the latest report", () => {
@@ -87,6 +95,7 @@ describe("crash store", () => {
     // ...but it is not a crash: no screen, nothing for the boot watchdog.
     expect(getCrashSnapshot()).toBeNull();
     expect(localStorage.getItem(LAST_CRASH_STORAGE_KEY)).toBeNull();
+    expect(getBugEntries()).toEqual([]);
 
     // Repeats must not crowd the ring; a real error still surfaces.
     noise();
@@ -121,10 +130,73 @@ describe("crash store", () => {
     expect(getCrashReports()[1]).toMatchObject({ source: "unhandledrejection", benign: true });
     expect(getCrashSnapshot()).toBeNull();
     expect(localStorage.getItem(LAST_CRASH_STORAGE_KEY)).toBeNull();
+    expect(getBugEntries()).toEqual([]);
 
     // A real rejection still puts up the crash screen.
     rejectWith(new Error("boom"));
     expect(getCrashSnapshot()?.message).toBe("boom");
     expect(getCrashSnapshot()?.benign).toBeUndefined();
+  });
+
+  it("journals only published render reports and counts an accepted repeat once", () => {
+    vi.useFakeTimers();
+    const added = vi.fn();
+    const stop = subscribeNewBugs(added);
+    try {
+      const error = new TypeError("private local reason");
+      error.stack = "TypeError: private local reason\n    at render (https://app.test/assets/index-abc12345.js:12:34)";
+      const report = createCrashReport("render", error);
+      expect(getBugEntries()).toEqual([]);
+      publishCrash(report);
+      publishCrash(report);
+      expect(added).toHaveBeenCalledTimes(1);
+      expect(getBugEntries()[0]).toMatchObject({ source: "render", kind: "TypeError", location: "12:34", count: 1 });
+      vi.advanceTimersByTime(2000);
+      reportCrash("render", error);
+      expect(added).toHaveBeenCalledTimes(2);
+      expect(getBugEntries()[0].count).toBe(2);
+      expect(localStorage.getItem("vand:bug-journal")).not.toContain("private");
+      expect(JSON.parse(localStorage.getItem(LAST_CRASH_STORAGE_KEY)!).message).toBe("private local reason");
+    } finally {
+      stop();
+    }
+  });
+
+  it("captures safe coordinates from ErrorEvent metadata and keeps rejection kinds", () => {
+    installGlobalCrashHandlers();
+    window.dispatchEvent(new ErrorEvent("error", {
+      message: "sensitive global reason", filename: "https://app.test/assets/private-file.js", lineno: 41, colno: 7,
+    }));
+    expect(getBugEntries()[0]).toMatchObject({ source: "error", kind: "Error", location: "41:7" });
+    const event = new Event("unhandledrejection") as Event & { reason: unknown };
+    const error = new RangeError("private rejection");
+    error.stack = "RangeError: private rejection\n    at task (tauri://localhost/assets/chunk-12345678.js:2:3)";
+    event.reason = error;
+    window.dispatchEvent(event);
+    expect(getBugEntries()[0]).toMatchObject({ source: "unhandledrejection", kind: "RangeError", location: "2:3" });
+    expect(document.documentElement.dataset.crashHandlersInstalled).toBe("1");
+  });
+
+  it("suppresses a boundary/global double capture in the safe journal", () => {
+    installGlobalCrashHandlers();
+    const error = new Error("same render failure");
+    error.stack = "Error: same render failure\n    at render (https://app.test/assets/index-abc12345.js:8:9)";
+    reportCrash("render", error);
+    window.dispatchEvent(new ErrorEvent("error", { error, message: error.message }));
+    expect(getBugEntries()).toHaveLength(1);
+    expect(getBugEntries()[0].count).toBe(1);
+  });
+
+  it("guards synchronous storage failures from recursively capturing more crashes", () => {
+    installGlobalCrashHandlers();
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      window.dispatchEvent(new ErrorEvent("error", { message: "storage failure", error: new Error("storage failure") }));
+      throw new Error("quota denied");
+    });
+    expect(() => reportCrash("render", new Error("original"))).not.toThrow();
+    expect(getCrashReports()).toHaveLength(1);
+    expect(getCrashSnapshot()?.message).toBe("original");
+    expect(getBugEntries()).toHaveLength(1);
+    expect(write.mock.calls.length).toBeLessThanOrEqual(3);
   });
 });

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isWeb } from "./transport";
+import { recordBug } from "@/features/vand/feedback/journal";
 
 /**
  * Crash capture — guarantees a broken app is explainable instead of a silent
@@ -100,6 +101,7 @@ let lastSignatureAt = 0;
  *  crowd real reports out of the ring. */
 const keptBenign = new Set<string>();
 const listeners = new Set<() => void>();
+let recording = false;
 
 function notify() {
   for (const listener of listeners) listener();
@@ -164,24 +166,31 @@ function persist(report: CrashReport): void {
  * reason the app failed to start.
  */
 function record(report: CrashReport): void {
-  const signature = `${report.source}:${report.message}`;
+  if (recording) return;
+  recording = true;
+  try {
+    const signature = `${report.source}:${report.message}`;
 
-  if (report.benign) {
-    if (keptBenign.has(signature)) return;
-    keptBenign.add(signature);
+    if (report.benign) {
+      if (keptBenign.has(signature)) return;
+      keptBenign.add(signature);
+      reports = [...reports, report].slice(-MAX_KEPT);
+      return;
+    }
+
+    const now = Date.now();
+    if (signature === lastSignature && now - lastSignatureAt < DEDUPE_WINDOW_MS) return;
+    lastSignature = signature;
+    lastSignatureAt = now;
+
     reports = [...reports, report].slice(-MAX_KEPT);
-    return;
+    latest = report;
+    recordBug(report.source, report);
+    persist(report);
+    notify();
+  } finally {
+    recording = false;
   }
-
-  const now = Date.now();
-  if (signature === lastSignature && now - lastSignatureAt < DEDUPE_WINDOW_MS) return;
-  lastSignature = signature;
-  lastSignatureAt = now;
-
-  reports = [...reports, report].slice(-MAX_KEPT);
-  latest = report;
-  persist(report);
-  notify();
 }
 
 /** Record a report, mirror it to storage, and wake subscribers. */
@@ -270,8 +279,11 @@ export function installGlobalCrashHandlers(): void {
   // browser noise and environmental network failures as benign (ring only).
   // The same wording thrown during render is still an app bug — the React
   // boundary reports those itself and never goes through here.
-  const capture = (source: CrashSource, raw: unknown) => {
+  const capture = (source: CrashSource, raw: unknown, event?: ErrorEvent) => {
     const report = createCrashReport(source, raw);
+    if (!report.stack && event?.filename) {
+      report.stack = `    at ${event.filename}:${event.lineno}:${event.colno}`;
+    }
     if (isBenignErrorMessage(report.message)) report.benign = true;
     publishCrash(report);
   };
@@ -280,12 +292,13 @@ export function installGlobalCrashHandlers(): void {
     // Resource load failures (img/script) surface as `error` events on the
     // element with no Error object — not app crashes; ignore them.
     if (!event.error && !event.message) return;
-    capture("error", event.error ?? event.message);
+    capture("error", event.error ?? event.message, event);
   });
 
   window.addEventListener("unhandledrejection", (event) => {
     capture("unhandledrejection", event.reason);
   });
+  document.documentElement.dataset.crashHandlersInstalled = "1";
 }
 
 /** Mark the app as successfully mounted for index.html's boot watchdog. */

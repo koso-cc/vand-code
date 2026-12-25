@@ -560,6 +560,7 @@ export const ko: Messages = {
     searchPlaceholder: "설정 검색…",
     searchEmpty: "일치하는 설정 없음",
     general: "일반",
+    feedback: "고객 피드백",
     agents: "에이전트",
     prompts: "프롬프트",
     agentSectionDesc: "입력창에서 #으로 선택하는 재사용 가능한 역할 프리셋",

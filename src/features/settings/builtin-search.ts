@@ -3,6 +3,7 @@ import { shortcutActions } from "@/features/shortcuts/actions";
 import { BETA_FEATURES } from "./beta-features";
 import { ENGINE_IDS, type EngineId } from "./providers";
 import type { SettingsSearchEntry } from "./settings-search";
+import "@/features/vand/feedback/feedback.copy";
 
 /**
  * Builtin pages' search index (`settings-search.ts` holds the mechanism): one
@@ -426,6 +427,20 @@ const workspaceEntries: SettingsSearchEntry[] = [
 
 export const builtinSearchEntries: SettingsSearchEntry[] = [
   ...generalEntries,
+
+  // 客户反馈：表单、可选摘要、自动发送同意与本地 BUG 记录。
+  ...[
+    { anchor: "category", keywords: ["bug", "suggestion", "other", "建议", "제안"] },
+    { anchor: "message", keywords: ["feedback", "反馈", "피드백", "description", "描述", "설명"] },
+    { anchor: "diagnostic", label: "attach", keywords: ["summary", "摘要", "요약", "preview", "预览", "미리 보기"] },
+    { anchor: "autoSend", keywords: ["consent", "privacy", "statistics", "telemetry", "自动发送", "统计", "隐私", "자동 전송", "동의", "통계"] },
+    { anchor: "journal", keywords: ["bug", "errors", "clear", "错误", "清空", "오류", "지우기"] },
+  ].map(({ anchor, label, keywords }) => ({
+    page: "feedback",
+    anchor,
+    labelKey: `vandFeedback:${label ?? anchor}`,
+    keywords,
+  })),
 
   // 桌面宠物（其他）
   ...petEntries,

@@ -64,6 +64,40 @@ import { WorkspacesSection } from "./WorkspacesSection";
 import { useChatStore } from "@/features/chat/store";
 import { ShortcutsSection } from "@/features/shortcuts/ShortcutsSection";
 import { SkillsSection } from "@/features/skills/SkillsSection";
+import { FeedbackSection } from "@/features/vand/feedback/FeedbackSection";
+import { matchSettingsSearch } from "./settings-search";
+
+const feedbackMocks = vi.hoisted(() => {
+  let consent = false;
+  let entries: readonly import("@/features/vand/feedback/journal").BugEntry[] = [];
+  const consentListeners = new Set<() => void>();
+  const bugListeners = new Set<() => void>();
+  return {
+    useFeedbackAccount: vi.fn(() => true),
+    getConsent: vi.fn(() => consent),
+    setConsent: vi.fn((value: boolean) => {
+      consent = value;
+      for (const listener of consentListeners) listener();
+      return true;
+    }),
+    subscribeConsent: vi.fn((listener: () => void) => {
+      consentListeners.add(listener);
+      return () => consentListeners.delete(listener);
+    }),
+    getBugEntries: vi.fn(() => entries),
+    subscribeBugs: vi.fn((listener: () => void) => {
+      bugListeners.add(listener);
+      return () => bugListeners.delete(listener);
+    }),
+    clearBugEntries: vi.fn(() => {
+      entries = [];
+      for (const listener of bugListeners) listener();
+    }),
+    sendFeedback: vi.fn(async () => 1001),
+  };
+});
+vi.mock("@/features/vand/feedback/service", () => feedbackMocks);
+vi.mock("@/features/vand/feedback/journal", () => feedbackMocks);
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
@@ -143,6 +177,7 @@ const PAGES: PageSpec[] = [
   { page: "update", render: () => <UpdateSection /> },
   { page: "betaFeatures", render: () => <BetaFeaturesSection /> },
   { page: "diagnostics", render: () => <PerformanceDiagnosticsSection /> },
+  { page: "feedback", render: () => <FeedbackSection /> },
   { page: "agents", render: () => <BotsPane /> },
   { page: "prompts", render: () => <PromptsPane /> },
   { page: "skills", render: () => <SkillsSection /> },
@@ -278,8 +313,27 @@ describe("builtinSearchEntries", () => {
         if (!key) continue;
         expect(i18n.exists(key, { lng: "zh" })).toBe(true);
         expect(i18n.exists(key, { lng: "en" })).toBe(true);
+        expect(i18n.exists(key, { lng: "ko" })).toBe(true);
       }
     }
+  });
+
+  it.each([
+    ["zh", "反馈", "message"],
+    ["en", "feedback", "message"],
+    ["ko", "피드백", "message"],
+    ["zh", "摘要", "diagnostic"],
+    ["en", "preview", "diagnostic"],
+    ["ko", "미리 보기", "diagnostic"],
+    ["zh", "隐私", "autoSend"],
+    ["en", "consent", "autoSend"],
+    ["ko", "동의", "autoSend"],
+    ["zh", "清空", "journal"],
+    ["en", "errors", "journal"],
+    ["ko", "지우기", "journal"],
+  ])("finds feedback row %s / %s", (language, query, anchor) => {
+    const hits = matchSettingsSearch(builtinSearchEntries, query, (key) => i18n.t(key, { lng: language }));
+    expect(hits.some((hit) => hit.entry.page === "feedback" && hit.entry.anchor === anchor)).toBe(true);
   });
 
   it("only names activators that the same page renders", async () => {

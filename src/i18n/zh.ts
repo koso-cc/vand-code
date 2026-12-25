@@ -571,6 +571,7 @@ export const zh = {
     searchPlaceholder: "搜索设置…",
     searchEmpty: "没有匹配的设置",
     general: "通用",
+    feedback: "客户反馈",
     agents: "智能体",
     prompts: "提示词",
     agentSectionDesc: "可复用的角色预设，在输入框用 # 选用",

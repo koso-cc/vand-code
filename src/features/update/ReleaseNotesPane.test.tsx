@@ -8,10 +8,10 @@ import { useReleaseNotesTabStore } from "./notes-tab";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-it("adds the first public release ahead of the retained history", () => {
-  expect(CHANGELOG_DATA[0]).toMatchObject({ version: "1.0.0", date: "2026-12-24" });
+it("adds the feedback release ahead of the retained history", () => {
+  expect(CHANGELOG_DATA[0]).toMatchObject({ version: "1.1.0", date: "2026-12-25" });
   expect(CHANGELOG_DATA.map((entry) => entry.version)).toEqual([
-    "1.0.0", "0.9.0", "0.8.0", "0.7.0", "0.6.0", "0.5.0", "0.4.0", "0.3.0", "0.2.0",
+    "1.1.0", "1.0.0", "0.9.0", "0.8.0", "0.7.0", "0.6.0", "0.5.0", "0.4.0", "0.3.0", "0.2.0",
   ]);
 });
 
@@ -34,10 +34,10 @@ describe("ReleaseNotesPane", () => {
   });
 
   it.each([
-    ["zh", ["zh-CN", "en"], "任务审查记录"],
-    ["en", ["en", "zh-CN"], "Task review records"],
-    ["ko", ["ko", "en", "zh-CN"], "작업 검토 기록"],
-  ] as const)("shows the v1.0.0 notes in %s", async (language, languages, localizedReview) => {
+    ["zh", ["zh-CN", "en"], "客户反馈"],
+    ["en", ["en", "zh-CN"], "Feedback"],
+    ["ko", ["ko", "en", "zh-CN"], "피드백"],
+  ] as const)("shows the v1.1.0 notes in %s", async (language, languages, localizedReview) => {
     await i18n.changeLanguage(language);
     await act(async () => root!.render(<ReleaseNotesPane />));
 
@@ -46,7 +46,7 @@ describe("ReleaseNotesPane", () => {
     expect(notes[0].textContent).toContain(localizedReview);
     expect(notes[0].textContent).toContain("macOS");
     expect(notes[0].textContent).toContain("SHA-256");
-    expect(container.querySelector("h1")?.textContent).toBe("V& Code v1.0.0");
+    expect(container.querySelector("h1")?.textContent).toBe("V& Code v1.1.0");
     expect(container.querySelectorAll("a, button")).toHaveLength(0);
   });
 
@@ -55,7 +55,7 @@ describe("ReleaseNotesPane", () => {
 
     await act(async () => root!.render(<ReleaseNotesPane />));
 
-    expect(container.querySelector("strong")?.textContent).toContain("v1.0.0");
+    expect(container.querySelector("strong")?.textContent).toContain("v1.1.0");
     expect(container.textContent).toContain(i18n.t("changelog.newVersion"));
   });
 

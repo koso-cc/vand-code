@@ -3,13 +3,15 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import i18n from "./lib/i18n";
 import { ipc } from "./lib/ipc";
+import { invoke } from "@tauri-apps/api/core";
+import { getBugEntries, recordBug } from "./features/vand/feedback/journal";
 import { applyTheme, THEME_STORAGE_KEY } from "./features/settings/theme";
 import { applyFontPreferences, readCachedFontPreferences } from "./features/settings/font";
 import { hydrateBetaFeatures } from "./features/settings/beta-features";
 import { hydrateFileTreePreferences } from "./features/files/tree-preferences";
 import { initializePerformancePreference } from "./lib/performance-preference";
 import { sessionKey, useChatStore } from "./features/chat/store";
-import { getAppVersion } from "./lib/platform";
+import { getAppVersion, isWeb } from "./lib/platform";
 import { installTauriUnlistenGuard } from "./lib/tauri-unlisten-guard";
 import {
   installGlobalCrashHandlers,
@@ -59,6 +61,12 @@ export function startApp() {
   // Capture uncaught errors / rejections and tag crash reports with the
   // running version. The boundary below renders what these record.
   installGlobalCrashHandlers();
+  getBugEntries();
+  if (!isWeb) {
+    void invoke<boolean>("vand_take_panic_marker").then((found) => {
+      if (found) recordBug("native", new Error("NativePanic"));
+    }).catch(() => { /* The local panic marker is optional. */ });
+  }
   void getAppVersion().then(setCrashAppVersion);
 
   // Apply the locally cached theme synchronously, before first paint, so the

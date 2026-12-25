@@ -587,6 +587,7 @@ export const en: Messages = {
     searchPlaceholder: "Search settings…",
     searchEmpty: "No matching settings",
     general: "General",
+    feedback: "Customer feedback",
     agents: "Agents",
     prompts: "Prompts",
     agentSectionDesc: "Reusable role presets, picked with # in the composer",

@@ -12,6 +12,7 @@ import {
 } from "./plan-review";
 import { computerUseRuns, ownsComputerUse, setComputerUseShortcut, releaseComputerUseIfIdle } from "./computer-use";
 import { errorText } from "@/lib/errors";
+import { recordBug } from "@/features/vand/feedback/journal";
 import i18n from "@/lib/i18n";
 import { pendingWorkspaceOfKey, dedupeTabs, persistTabs, sessionKey } from "./persistence";
 import {
@@ -2431,7 +2432,13 @@ export function handleEngineEvents(
         break;
       case "error":
         if (settled === "done") onWarn(event, key, deps);
-        else onError(event, key, deps);
+        else {
+          // Never forward engine text, workspace names or failed prompts to diagnostics.
+          if (!state.bySession[key]?.interrupted && !/cancelled|canceled|interrupted|aborted|用户取消|已中断/i.test(
+            typeof event.data === "string" ? event.data : "",
+          )) recordBug("engine", new Error("EngineError"));
+          onError(event, key, deps);
+        }
         break;
       case "warn":
         onWarn(event, key, deps);

@@ -16,6 +16,7 @@ import Sparkles from "lucide-react/dist/esm/icons/sparkles";
 import Plug from "lucide-react/dist/esm/icons/plug";
 import Cable from "lucide-react/dist/esm/icons/cable";
 import Languages from "lucide-react/dist/esm/icons/languages";
+import MessageSquare from "lucide-react/dist/esm/icons/message-square";
 // 电脑操控入口：暂时隐藏，恢复时取消注释。
 // import MousePointer2 from "lucide-react/dist/esm/icons/mouse-pointer-2";
 import i18n from "@/lib/i18n";
@@ -179,6 +180,21 @@ const LazyMcpSection = lazySection(() =>
     default: module.McpSection,
   })),
 );
+const LazyFeedbackSection = lazySection(() =>
+  import("@/features/vand/feedback/FeedbackSection").then((module) => ({
+    default: module.FeedbackSection,
+  })),
+);
+
+settingsRegistry.register({
+  id: "feedback",
+  key: "feedback",
+  label: () => i18n.t("settings.feedback"),
+  icon: MessageSquare,
+  group: "system",
+  order: 0.5,
+  component: LazyFeedbackSection,
+});
 // 电脑操控入口：暂时隐藏，恢复时取消注释。
 // const LazyComputerUseSection = lazySection(() =>
 //   import("./ComputerUseSection").then((module) => ({
