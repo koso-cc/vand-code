@@ -3,6 +3,7 @@ import { LazyMotion, domAnimation } from "motion/react";
 import { HashRouter, Route, Routes } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { VandGate } from "@/features/vand/VandAccount";
+import { StudioHost } from "@/features/vand/canvas/StudioHost";
 import ChatPage from "@/features/chat/ChatPage";
 import { CommandPalette } from "@/features/commands/CommandPalette";
 import PluginPageHost from "@/features/plugins/manager/PluginPageHost";
@@ -110,11 +111,13 @@ function MainApp() {
             modal overlay on top, so opening/closing settings never rebuilds
             the chat tree. */}
         <ChatPage />
+        {!isWeb && <StudioHost />}
         {/* ⌘K command palette (plan §4.2 #9); a pure projection of
             commandRegistry, mounted once for the whole app. */}
         <CommandPalette />
         <Routes>
           <Route path="/" element={null} />
+          <Route path="/canvas" element={null} />
           <Route
             path="/settings"
             element={

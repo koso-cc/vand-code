@@ -6,7 +6,7 @@
 
 **[访问 VAND 主页](https://vand.app) · [下载桌面客户端](https://vand.app/download) · [GitHub Releases](https://github.com/koso-cc/vand-code/releases) · [使用与构建说明](VAND-CODE.md)**
 
-在自己的项目里与 AI 结对编程。支持 Windows x64、Apple Silicon 和 Intel Mac。
+在自己的项目里与 AI 结对编程，在 V& Canvas 创作画布生成图片和视频。支持 Windows x64、Apple Silicon 和 Intel Mac。
 
 </div>
 
@@ -21,10 +21,18 @@
 3. 选择本地项目，查看模型和会话分组，输入任务。先阅读工具请求与文件差异，再决定是否批准。模型请求通过 VAND 网关，费用按账户和所选分组结算。
 4. 在账户面板查看用量，换设备时用“退出并撤销授权”。也可以从 [密钥管理](https://vand.app/keys) 撤销遗失设备的授权。
 
+## V& Canvas 创作画布
+
+点击侧栏的「创作画布」即可开始，无需打开代码项目。将提示词连到图片节点，生成多个版本后选择喜欢的一张作为视频参考。可将图片与 MP4 另存到本地项目。
+
+已授权时默认选择「多媒体-特价」。画布列出图片、视频、音频和音乐模型，v1.2.0 支持兼容的图片与视频生成。每次付费生成前均可核对提示词、参考图、模型和计费说明。画布、素材、生成记录与提示词收藏保存在本机。重启后按已有任务编号恢复查询，不会自动重复提交。
+
+[使用说明](VAND-CODE.md#v-canvas-创作画布) · [VAND 主页](https://vand.app)
+
 ## 安装与校验
 
 > [!IMPORTANT]
-> v1.1.0 的 Windows 文件没有 Authenticode 签名。Mac 应用仅有本地临时签名，没有 Apple Developer ID 签名或公证。系统可能拦截启动。请先核对发布来源和 SHA-256，遵循设备的安全策略。
+> v1.2.0 的 Windows 文件没有 Authenticode 签名。Mac 应用仅有本地临时签名，没有 Apple Developer ID 签名或公证。系统可能拦截启动。请先核对发布来源和 SHA-256，遵循设备的安全策略。
 
 | 系统 | 发布文件 | 安装方式 |
 | --- | --- | --- |

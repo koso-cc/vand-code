@@ -1,0 +1,110 @@
+.va-root{
+  --va-paper:#fff;--va-field:#f3f5f8;--va-world:#f7f8fa;--va-line:#dfe3eb;--va-dot:#c8cdd8;
+  --va-ink:#191f2e;--va-sub:#606a7b;--va-link:#375eca;--va-soft:#e8efff;--va-wire:#6c84c9;--va-error:#ac3827;
+  --va-shadow:0 4px 14px #1724430c,0 1px 3px #1724430a;
+  position:fixed;inset:0;margin:0;padding:0;border:0;width:100vw;height:100dvh;max-width:none;max-height:none;
+  overflow:hidden;font:13px/1.55 Inter,"Microsoft YaHei UI",sans-serif;color:var(--va-ink);background:var(--va-paper);
+}
+.dark .va-root{
+  --va-paper:#1e2128;--va-field:#2b2f39;--va-world:#16181e;--va-dot:#333947;--va-line:#373e49;
+  --va-ink:#eef2fa;--va-sub:#a7b1c6;--va-soft:#26375c;--va-wire:#7b96ee;--va-link:#a6bdff;--va-error:#ff9b8b;
+  --va-shadow:0 5px 20px #0002; color-scheme:dark;
+}
+.va-root .va-shell{height:100%;display:flex;flex-direction:column;overflow:hidden}
+.va-drag{height:26px;flex:none}
+.va-root :is(header,.va-line,.va-tools,.va-actions,.va-node-head,.va-node-bottom,.va-source,.va-banner,.va-frame,.va-categories){
+  display:flex;align-items:center;gap:7px
+}
+.va-root header{justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--va-line);flex:none}
+.va-root .va-header{padding:4px 16px 11px;justify-content:flex-start}
+.va-root .va-header strong{font-size:15px;font-weight:650;letter-spacing:-.025em;padding-right:10px}
+.va-root .va-header select{width:clamp(108px,20vw,260px)}
+.va-root small,.va-root p{font-size:12px;color:var(--va-sub);line-height:1.6;overflow-wrap:anywhere}
+.va-root label{display:grid;gap:6px;color:var(--va-sub);font-size:12px}
+.va-root :is(button,input,select,textarea){color:inherit;min-width:0;max-width:100%;font:inherit}
+.va-root :is(input,select,textarea){border:1px solid var(--va-line);padding:8px 9px;border-radius:8px;
+  color:var(--va-ink);background:var(--va-paper);width:100%;font-size:13px;user-select:text}
+.va-root textarea{resize:vertical;line-height:1.65;min-height:70px}
+.va-root button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 9px;
+  min-height:32px;cursor:pointer;border-radius:8px;flex-shrink:0;background:transparent;transition:background .12s,color .12s}
+.va-root button:enabled:hover{color:var(--va-ink);background:var(--va-field)}
+.va-root button:disabled{opacity:.42;cursor:default}
+.va-root button[aria-pressed=true]{background:var(--va-soft);color:var(--va-link)}
+.va-root button svg{flex:none;width:16px;height:16px}
+.va-root :is(button,select,textarea,input):focus-visible{outline:2px solid var(--va-link);outline-offset:2px}
+.va-root .va-primary{color:var(--va-paper);background:var(--va-ink);padding:10px 14px;font-weight:550}
+.va-root .va-primary:enabled:hover{background:var(--va-link);color:var(--va-paper)}
+.va-root .va-error,.va-root .va-banner{color:var(--va-error)}
+.va-root .va-banner{padding:5px 20px;background:var(--va-field);justify-content:space-between}
+.va-spacer{flex:1}
+.va-content{display:flex;min-height:0;flex:1;position:relative}
+.va-viewport{flex:1;position:relative;min-width:0;background:var(--va-world)}
+.va-root .react-flow__handle{border:2px solid var(--va-link);background:var(--va-paper);width:12px;height:12px}
+.va-root .react-flow__node-creative{border-radius:14px}
+.va-root .react-flow__node-creative:focus-visible{outline:2px solid var(--va-link)}
+.va-root .react-flow__edge.selected .react-flow__edge-path{stroke:var(--va-link)!important;stroke-width:4!important}
+.va-root .react-flow__attribution{background:var(--va-paper);color:var(--va-sub);font-size:10px;padding-inline:6px}
+.va-root .va-tools{position:absolute;z-index:5;gap:2px;padding:5px;background:var(--va-paper);
+  border:1px solid var(--va-line);box-shadow:var(--va-shadow);border-radius:12px;max-width:calc(100% - 20px)}
+.va-root .va-tools i{background:var(--va-line);width:1px;height:18px;margin:0 4px}
+.va-root .va-top{top:15px;left:50%;transform:translateX(-50%);flex-wrap:wrap;justify-content:center;width:max-content}
+.va-root .va-bottom{bottom:18px;left:14px}
+.va-root .va-bottom small{font-variant-numeric:tabular-nums;min-width:38px;text-align:center}
+.va-empty-canvas{color:var(--va-sub);position:absolute;top:50%;width:100%;text-align:center;pointer-events:none}
+.va-root .va-side,.va-root .va-nav{display:flex;flex-direction:column;border-left:1px solid var(--va-line);background:var(--va-paper)}
+.va-root .va-side{width:302px;min-height:0}
+.va-root .va-nav{padding:10px 5px;gap:7px;overflow:auto;width:72px}
+.va-root .va-nav button{font-size:11px;flex-direction:column;padding:10px 3px;gap:5px;color:var(--va-sub);line-height:1.45}
+.va-root .va-nav button svg{width:18px;height:18px}
+.va-root .va-body,.va-root .va-row,.va-summary,.va-root .va-modal[open]{display:flex;flex-direction:column;gap:13px}
+.va-root .va-body{padding:15px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;overflow-wrap:anywhere;flex:1}
+.va-root .va-body>*{flex-shrink:0}
+.va-root .va-body>button:not(.va-primary),.va-row button:not(.va-preview){font-size:12px;border:1px solid var(--va-line)}
+.va-root .va-row{border-bottom:1px solid var(--va-line);padding-bottom:14px;gap:9px}
+.va-root .va-row p,.va-summary p{white-space:pre-wrap;user-select:text}
+.va-root .va-line{justify-content:space-between}
+.va-root .va-source{color:var(--va-sub);background:var(--va-field);padding:4px 6px 4px 10px;border-radius:8px;font-size:12px}
+.va-root .va-source span{flex:1;min-width:0;overflow:hidden;max-height:4.7em}
+.va-root .va-cost{font-size:12px;color:var(--va-link);background:var(--va-soft);border-radius:8px;padding:10px}
+.va-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:10px}
+.va-root .va-categories{gap:2px;flex-wrap:wrap}
+.va-root .va-categories button{flex:1;padding:5px;font-size:12px}
+.va-root .va-actions{justify-content:flex-end;flex-wrap:wrap}
+.va-root .va-node{display:flex;flex-direction:column;width:264px;gap:10px;border:1px solid var(--va-line);background:var(--va-paper);border-radius:14px;padding:13px;box-shadow:var(--va-shadow)}
+.va-root .va-frame{width:100%;height:100%;background:color-mix(in srgb,var(--va-link) 5%,transparent);border-radius:16px;align-items:flex-start;border:1px dashed var(--va-wire);color:var(--va-link);padding:14px}
+.va-root .va-selected,.va-root .selected .va-frame{outline:2px solid var(--va-link);outline-offset:1px}
+.va-root .va-node-head svg,.va-root .va-frame svg{color:var(--va-link)}
+.va-root .va-node-head small{margin-left:auto;max-width:65%;line-height:1.35}
+.va-root .va-node textarea{font-size:14px;border:0;background:var(--va-field);padding:12px}
+.va-root .va-node-bottom{justify-content:flex-end;gap:1px}
+.va-root .va-node-bottom button{font-size:12px;min-height:28px;padding:5px;color:var(--va-sub);flex-shrink:1}
+.va-root .va-node-bottom span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.va-root .va-preview,.va-root .va-empty{padding:0;display:flex;flex-direction:column;gap:8px;overflow:hidden;
+  aspect-ratio:16/10;background:var(--va-field);color:var(--va-sub);width:100%;font-size:12px}
+.va-root .va-preview img{height:100%;width:100%;object-fit:contain}
+.va-root .va-empty svg{height:26px;width:26px;stroke-width:1.5}
+.va-root .va-empty span{max-width:200px}
+.va-root .va-refs{display:flex;gap:8px;flex-wrap:wrap}
+.va-root .va-refs .va-preview,.va-root .va-source .va-preview{width:54px;aspect-ratio:1}
+.va-root .va-modal{margin:auto;max-height:85dvh;width:min(470px,95vw);background:var(--va-paper);color:var(--va-ink);
+  border-radius:16px;border:1px solid var(--va-line);box-shadow:0 20px 70px #0003;padding:20px;overflow:auto;overflow-wrap:anywhere}
+.va-root .va-modal>*{flex-shrink:0}
+.va-root .va-modal header{padding:0 0 10px;font-size:15px}
+.va-root .va-modal::backdrop{background:#0a122871}
+.va-root .va-modal:has(.va-large){width:min(1024px,92vw)}
+.va-root .va-large :is(img,video){max-height:60dvh;width:100%;object-fit:contain}
+.va-root .va-summary{gap:5px}
+.va-root .va-summary p{color:var(--va-ink);max-height:180px;overflow:auto}
+@media(max-width:1050px){
+  .va-root .va-top span,.va-root .va-saved{display:none}
+  .va-root .va-side{width:268px}
+}
+@media(max-width:779px){
+  .va-root .va-side{position:absolute;z-index:8;right:58px;top:0;bottom:0;width:min(296px,calc(100vw - 58px));box-shadow:var(--va-shadow)}
+  .va-root .va-nav{width:58px;padding-inline:2px}
+  .va-root .va-header{gap:2px;padding-inline:6px}
+  .va-root .va-header strong,.va-root .va-count{display:none}
+  .va-root .va-header select{flex:1;max-width:240px}
+  .va-root .va-tools button{padding:5px 6px}
+  .va-root .va-bottom{left:5px;gap:0}
+}

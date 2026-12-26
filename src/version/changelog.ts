@@ -27,6 +27,27 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.2.0",
+    date: "2026-12-26",
+    content: {
+      zh: `**V& Code v1.2.0 · 创作画布**
+- 从侧栏进入 V& Canvas，连接提示词、图片和视频，在本地管理画布、素材和收藏的提示词。
+- 已授权时，默认使用「多媒体-特价」。可查看图片、视频、音频和音乐模型，本版开放兼容的图片与视频生成。付费请求需要单独确认。
+- 生成记录保留参数和任务状态。重开客户端后按任务编号继续查询，不自动重新生成。
+- Windows 包未签名，macOS 包未经 Apple 公证。安装前请核对 SHA-256。`,
+      en: `**V& Code v1.2.0 · Creative canvas**
+- Connect prompts, images and videos in V& Canvas. Manage boards, assets and saved prompts locally.
+- Media Special is the default when authorized. Browse four media categories and confirm each supported image or video generation before sending.
+- Unfinished tasks resume by ID after restart. No automatic resubmission.
+- Windows packages are unsigned. macOS packages are not notarized. Verify SHA-256 first.`,
+      ko: `**V& Code v1.2.0 · 창작 캔버스**
+- 프롬프트, 이미지, 동영상을 연결하고 캔버스와 자료를 로컬에 저장합니다.
+- 승인된 경우 멀티미디어 특가 그룹을 기본으로 사용합니다. 이미지와 동영상 생성 전 요금을 확인하세요.
+- 재시작 시 작업 ID로 조회하며 유료 요청을 자동으로 재전송하지 않습니다.
+- Windows 패키지는 서명되지 않았으며 macOS 패키지는 공증되지 않았습니다. SHA-256을 확인하세요.`,
+    },
+  },
+  {
     version: "1.1.0",
     date: "2026-12-25",
     content: {

@@ -13,7 +13,7 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", async (original) => ({
   ...await original<typeof import("@tauri-apps/api/core")>(), invoke,
 }));
-vi.mock("@/features/vand/VandAccount", () => ({ VandGate: ({ children }: { children: ReactNode }) => children }));
+vi.mock("@/features/vand/VandAccount", () => ({ useVandProfile: () => ({email: "test@example.invalid"}), VandGate: ({ children }: { children: ReactNode }) => children }));
 vi.mock("@/features/chat/ChatPage", () => ({ default: () => <main>Workspace</main> }));
 vi.mock("@/features/settings/SettingsPage", () => ({ default: () => <section>Settings</section> }));
 vi.mock("@/features/settings/theme", () => ({ bindSystemThemeSync: vi.fn(), bindThemeChangePersistence: vi.fn() }));

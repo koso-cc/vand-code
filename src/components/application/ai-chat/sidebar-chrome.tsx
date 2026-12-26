@@ -10,6 +10,9 @@ import PanelLeft from "lucide-react/dist/esm/icons/panel-left";
 import ScanSearch from "lucide-react/dist/esm/icons/scan-search";
 import Settings from "lucide-react/dist/esm/icons/settings";
 import Workflow from "lucide-react/dist/esm/icons/workflow";
+import Palette from "lucide-react/dist/esm/icons/palette";
+import { isWeb } from "@/lib/platform";
+import "@/features/vand/canvas/copy";
 import {
   WorkspaceBlankContextMenu,
   WorkspaceContextMenu,
@@ -260,6 +263,7 @@ export function SidebarPrimaryNav({
   return (
     <nav className="flex w-full shrink-0 flex-col gap-1">
       <NavItem icon={MessageSquarePlus} label={t("chat.newSession")} onClick={onNewSession} />
+      {!isWeb && <NavItem icon={Palette} label={t("vandCanvas:title")} onClick={() => { window.location.hash = "/canvas"; }} />}
       <div className="flex items-center">
         <NavItem icon={LayoutGrid} label={t("plugins.hub.title")} onClick={onOpenPlugins} />
         {collapsible && (

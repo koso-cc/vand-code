@@ -29,6 +29,7 @@ use uuid::Uuid;
 #[cfg(target_os = "macos")]
 mod macos_credential;
 pub(crate) mod feedback;
+pub(crate) mod media;
 #[cfg(target_os = "macos")]
 use macos_credential::{load_credential, remove_credential, save_credential};
 
