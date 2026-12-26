@@ -1,8 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Film, Image, LayoutTemplate, Mic, Music2, Search, Sparkles, Type, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, Clapperboard, Film, Image, LayoutTemplate, Mic, Music2, Search, Sparkles, Type, X, type LucideIcon } from "lucide-react";
 import i18n from "@/lib/i18n";
+import type { Profile } from "../billing";
 import type { Board } from "./studio";
+import { Director } from "./Director";
+import { directorCopy } from "./director-copy";
 import {
   blueprintCategories, blueprintTemplates, buildBlueprint,
   filterBlueprints, MAX_BLUEPRINT_BRIEF_LENGTH, MAX_BLUEPRINT_ROWS, planBlueprint,
@@ -25,7 +28,11 @@ const templateIcons: Record<BlueprintTemplate, LucideIcon> = {
 };
 const kindIcons = { prompt: Type, image: Image, video: Film, audio: Mic, music: Music2 };
 
-export function Blueprints({ onCreate, close }: { onCreate: (board: Board) => void; close: () => void }) {
+export function Blueprints({ onCreate, close, profile }: {
+  onCreate: (board: Board) => void;
+  close: () => void;
+  profile?: Profile;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const hintId = useId();
@@ -37,12 +44,15 @@ export function Blueprints({ onCreate, close }: { onCreate: (board: Board) => vo
   const { t, i18n: translation } = useTranslation("vandBlueprints");
   const language = translation.language.startsWith("ko") ? "ko" : translation.language.startsWith("en") ? "en" : "zh";
   const copy = blueprintCopy[language];
-  const [mode, setMode] = useState<"smart" | "library">("smart");
+  const [selectedMode, setMode] = useState<"smart" | "library" | "director">("smart");
+  const [directorOpened, setDirectorOpened] = useState(false);
   const [selected, setSelected] = useState<BlueprintTemplate>("poster");
   const [category, setCategory] = useState<(typeof blueprintCategories)[number] | "all">("all");
   const [search, setSearch] = useState("");
   const [brief, setBrief] = useState("");
   const submitted = useRef(false);
+  const mode = selectedMode === "director" && !profile ? "smart" : selectedMode;
+  const directorActive = mode === "director";
 
   const plan = useMemo(() => planBlueprint(brief, language, mode === "library" ? selected : undefined),
     [brief, language, mode, selected]);
@@ -59,11 +69,11 @@ export function Blueprints({ onCreate, close }: { onCreate: (board: Board) => vo
     if (matches.length && !matches.includes(selected)) setSelected(matches[0]);
   }
 
-  function create() {
-    if (!plan || !canCreate || submitted.current) return;
+  function createBoard(board: Board) {
+    if (submitted.current) return;
     submitted.current = true;
     try {
-      onCreate(buildBlueprint(plan));
+      onCreate(board);
     } catch (error) {
       submitted.current = false;
       throw error;
@@ -74,10 +84,10 @@ export function Blueprints({ onCreate, close }: { onCreate: (board: Board) => vo
   return <dialog className="va-modal vb-modal" ref={dialog} aria-labelledby={titleId}
     onCancel={event => { event.preventDefault(); close(); }}>
     <header><b id={titleId}>{t("title")}</b>
-      <button type="button" aria-label={t("dismiss")} onClick={close}><X size={17} aria-hidden/></button>
+      <button type="button" aria-label={t("dismiss")} title={t("dismiss")} onClick={close}><X size={17} aria-hidden/></button>
     </header>
     <div className="vb-blueprints">
-      <p className="vb-intro">{t("description")}</p>
+      {!directorActive && <p className="vb-intro">{t("description")}</p>}
       <div className="vb-modes" role="group" aria-label={t("modes")}>
         <button type="button" aria-pressed={mode === "smart"} onClick={() => setMode("smart")}>
           <Sparkles aria-hidden size={16}/>{t("smart")}
@@ -85,8 +95,19 @@ export function Blueprints({ onCreate, close }: { onCreate: (board: Board) => vo
         <button type="button" aria-pressed={mode === "library"} onClick={() => setMode("library")}>
           <LayoutTemplate aria-hidden size={16}/>{t("library")}
         </button>
+        {profile && <button type="button" aria-pressed={directorActive} onClick={() => {
+          setDirectorOpened(true);
+          setMode("director");
+        }}>
+          <Clapperboard aria-hidden size={16}/>{directorCopy[language].title}
+        </button>}
       </div>
 
+      {profile && directorOpened && <div hidden={!directorActive}>
+        <Director key={JSON.stringify(profile)} active={directorActive} brief={brief} onBriefChange={setBrief}
+          profile={profile} language={language} onApply={createBoard} close={close}/>
+      </div>}
+      {!directorActive && <>
       <div className="vb-workspace">
         <section className="vb-config">
           {mode === "library" && <div className="vb-library">
@@ -176,11 +197,14 @@ export function Blueprints({ onCreate, close }: { onCreate: (board: Board) => vo
         <p>{t("localNotice")}</p>
         <div className="vb-buttons">
           <button type="button" onClick={close}>{t("cancel")}</button>
-          <button type="button" className="va-primary" disabled={!canCreate} onClick={create}>
+          <button type="button" className="va-primary" disabled={!canCreate} onClick={() => {
+            if (plan && canCreate && !submitted.current) createBoard(buildBlueprint(plan));
+          }}>
             <Sparkles size={16} aria-hidden/>{t("create")}
           </button>
         </div>
       </footer>
+      </>}
     </div>
   </dialog>;
 }

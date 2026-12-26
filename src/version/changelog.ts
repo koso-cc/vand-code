@@ -27,6 +27,27 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.4.0",
+    date: "2026-12-26",
+    content: {
+      zh: `**V& Code v1.4.0 · 从分镜到成片**
+- 在时间轴拼接图片和视频，混合配音、音乐与原声，添加字幕并在本机预览和导出 MP4。最长 2 分钟，需要系统支持 H.264 和所用音轨的 AAC 编码。
+- AI 分镜导演经确认后发起一次付费文字请求。逐镜头编辑提示词后创建画布，图片和视频另行确认生成。
+- 在项目管理中搜索、收藏、归档和复制画布。用作品与素材库跨项目复用角色、场景和参考图。
+- Windows 安装包和便携包未签名，macOS 应用未经 Apple 公证。安装前请核对 SHA-256。`,
+      en: `**V& Code v1.4.0 · Storyboard to final cut**
+- Sequence images and videos, mix voice, music and original audio, and add captions. Preview and export up to two minutes of MP4 locally with system H.264 and, for audio, AAC encoding.
+- Confirm one billed text request for an editable AI storyboard. Images and videos require separate confirmation.
+- Search, favorite, archive and duplicate projects. Reuse characters, scenes and reference media across canvases.
+- Windows packages are unsigned. The macOS apps are not notarized by Apple. Check SHA-256 before installing.`,
+      ko: `**V& Code v1.4.0 · 스토리보드에서 완성 영상까지**
+- 화면, 음성, 음악, 자막을 편집하고 최대 2분의 MP4를 로컬에서 미리 보고 저장하세요. 시스템 H.264와 오디오용 AAC 인코더가 필요합니다.
+- AI 스토리보드는 확인 후 유료 텍스트 요청을 한 번 보냅니다. 이미지와 영상 생성에는 별도 확인이 필요합니다.
+- 프로젝트 검색, 즐겨찾기, 보관 및 복제를 지원합니다. 캐릭터, 장면과 참조 소재를 재사용하세요.
+- Windows 패키지는 서명되지 않았으며 macOS 앱은 Apple 공증을 받지 않았습니다. 설치 전에 SHA-256을 확인하세요.`,
+    },
+  },
+  {
     version: "1.3.0",
     date: "2026-12-26",
     content: {

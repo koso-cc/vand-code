@@ -1,0 +1,82 @@
+.va-root .va-modal.vc-collection {
+  width: min(1000px, 94vw);
+  max-height: 88dvh;
+  overflow: hidden;
+}
+.va-root .vc-collection > .vc-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 2px 4px 4px;
+  overflow: auto;
+}
+.vc-body > * { flex-shrink: 0; }
+.vc-controls { display: grid; gap: 12px; }
+.vc-actions, .vc-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.va-root .vc-filters > select { width: auto; min-width: 90px; }
+.va-root .vc-search {
+  display: flex;
+  flex: 1 1 190px;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--va-line);
+  border-radius: 8px;
+  padding-inline-start: 9px;
+}
+.vc-search svg { flex-shrink: 0; }
+.va-root .vc-search input { border: 0; background: transparent; }
+.vc-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vc-item, .vc-form, .vc-insert {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--va-line);
+  border-radius: 10px;
+  background: var(--va-world);
+}
+.vc-item-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 4px;
+}
+.vc-item-heading h3 {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 650;
+}
+.vc-meta { display: grid; gap: 2px; }
+.va-root .vc-body p { margin: 0; }
+.va-root .vc-body .vc-empty { padding: 20px 10px; text-align: center; }
+.vc-item-text { max-height: 92px; overflow: auto; white-space: pre-wrap; user-select: text; }
+.va-root .vc-reuse { color: var(--va-link); background: var(--va-soft); font-weight: 600; }
+.vc-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.vc-insert { background: var(--va-paper); }
+.vc-insert > button { justify-self: start; }
+.va-root .vc-checks label { display: flex; align-items: center; padding-inline-end: 7px; }
+.va-root .vc-checks input { width: auto; accent-color: var(--va-link); }
+.vc-preview { display: grid; place-items: center; overflow: hidden; border-radius: 8px; background: var(--va-field); }
+.vc-preview :is(img, video) { display: block; max-width: 100%; max-height: 300px; object-fit: contain; }
+.vc-preview audio { width: 100%; }
+
+@media (max-width: 520px) {
+  .va-root .va-modal.vc-collection { padding: 12px; }
+  .vc-form-row { grid-template-columns: minmax(0, 1fr); }
+}

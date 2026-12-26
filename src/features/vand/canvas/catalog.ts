@@ -1,6 +1,7 @@
 import { authorizationInvalid, type Profile } from "../billing";
 import { modelAuthorization, parseModelPlaza, type PlazaGroup, type PlazaModel } from "../modelPicker";
 import { catalogKind, mediaCapabilities, seedanceCapabilities } from "./catalog-capabilities";
+import { videoWorkflow, type VideoRequestFields, type VideoWorkflow } from "./video-options";
 
 export type MediaKind = "image" | "video" | "audio" | "music";
 
@@ -24,13 +25,14 @@ export type MediaModel = {
   maxRefs: number;
   minRefs: number;
   canGenerate?: boolean;
+  videoWorkflow?: VideoWorkflow;
   note?: string;
   pricing?: MediaPricing;
 };
 
 export type MediaGroup = { id: number; name: string; models: MediaModel[] };
 
-type Params = {
+type Params = VideoRequestFields & {
   size?: string;
   resolution?: string;
   duration?: number;
@@ -145,6 +147,7 @@ export function mediaGroups(plaza: unknown, profile: Profile): MediaGroup[] {
       if (existing) {
         // The native request has no platform selector to disambiguate duplicate IDs.
         existing.canGenerate = false;
+        existing.videoWorkflow = undefined;
         existing.pricing = undefined;
         continue;
       }
@@ -157,11 +160,18 @@ export function mediaGroups(plaza: unknown, profile: Profile): MediaGroup[] {
       const supportedPlatform = kind === "image"
         ? ["openai", "gemini", "grok", "antigravity"].includes(model.platform)
         : ["openai", "grok"].includes(model.platform);
+      const workflow = kind === "video" && id === 15 && raw.seedance_pricing == null
+        ? videoWorkflow(model.name, model.platform, model.pricing?.billing_mode, rawModel.video_workflows)
+        : undefined;
       models.set(model.name, {
         id: model.name, kind, sizes: [], resolutions: [], durations: [], aspectRatios: [],
         minRefs: 0, ...capabilities, maxRefs: Math.min(capabilities?.maxRefs ?? 0, 4),
         canGenerate: Boolean(capabilities) && capabilities?.canGenerate !== false && supportedPlatform &&
           (kind !== "video" || raw.seedance_pricing == null),
+        videoWorkflow: workflow,
+        ...(workflow === "extend" ? {
+            durations: Array.from({length:12},(_,i)=>i+4), resolutions: [], aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+          } : {}),
         note: model.note || undefined, pricing: modelPricing(model, group, raw, rawModel),
       });
     }
@@ -198,7 +208,7 @@ export function estimateAmount(model: MediaModel, params: Params): number | unde
   const pricing = model.pricing;
   const mode = pricing?.billingMode;
   const multiplier = amount(pricing?.rate);
-  if (!pricing || model.canGenerate === false ||
+  if (!pricing || model.canGenerate === false || params.videoOptions !== undefined ||
       ((model.kind === "audio" || model.kind === "music") && (model.canGenerate!==true || mode!=="per_request")) ||
       pricing.currency !== "CNY" || pricing.timeDependent || multiplier === undefined ||
       !Array.isArray(params.references) || params.references.some((reference) => typeof reference !== "string" || !reference.trim()) ||

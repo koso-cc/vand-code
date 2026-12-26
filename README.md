@@ -6,7 +6,7 @@
 
 **[访问 VAND 主页](https://vand.app) · [下载桌面客户端](https://vand.app/download) · [GitHub Releases](https://github.com/koso-cc/vand-code/releases) · [使用与构建说明](VAND-CODE.md)**
 
-在自己的项目里与 AI 结对编程，也可以在 V& Canvas 编排分镜、生成图片和视频、制作配音与音乐。支持 Windows x64、Apple Silicon 和 Intel Mac。
+在自己的项目里与 AI 结对编程，也可以在 V& Canvas 编排分镜、生成图片和视频、制作配音与音乐，并在时间轴剪辑导出 MP4。支持 Windows x64、Apple Silicon 和 Intel Mac。
 
 </div>
 
@@ -34,6 +34,11 @@
 3. 在视频预览中选一帧，作为下个镜头的参考图。用 Muse 录制旁白，用 Suno 创作配乐，分条试听和导出。
 4. 也可切换到「本机制作」，编辑节拍、导出 WAV。Windows 还可用本机已安装的语音离线配音。本机制作不收取模型费用。
 
+5. 也可以用「AI 分镜导演」生成可编辑的分镜草稿。选择文字模型和计费分组，在原生弹窗确认后才会发送。用「作品与素材库」复用角色、场景和参考图，在项目管理中收藏、搜索和归档。
+6. 进入「时间轴」，加入画面、配音、音乐和字幕，调整入点与时长，预览后在本机导出最长 2 分钟的 MP4。需要系统 WebCodecs 支持 H.264，含声音时还需要 AAC。
+
+[![时间轴剪辑示例](docs/timeline.webp)](https://vand.app/download)
+
 [![在本机搭建三镜头分镜](docs/storyboard.webp)](https://vand.app/download)
 
 已授权时默认选择「多媒体-特价」。云端配音和音乐需要该分组授权。确认付费前可核对实际提交内容。画布、素材、生成记录和收藏保存在本机。重启后按已有任务编号恢复查询，不会自动重复提交。
@@ -43,7 +48,7 @@
 ## 安装与校验
 
 > [!IMPORTANT]
-> **v1.3.0 Windows 安装包及便携包均未签名，Mac 应用未经 Apple 公证。** Mac 仅有本地临时签名，没有 Apple Developer ID 签名。系统可能拦截启动。请先核对发布来源和 SHA-256，遵循设备的安全策略。
+> **v1.4.0 Windows 安装包及便携包均未签名，Mac 应用未经 Apple 公证。** Mac 仅有本地临时签名，没有 Apple Developer ID 签名。系统可能拦截启动。请先核对发布来源和 SHA-256，遵循设备的安全策略。
 
 | 系统 | 发布文件 | 安装方式 |
 | --- | --- | --- |

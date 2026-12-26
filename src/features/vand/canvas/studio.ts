@@ -3,6 +3,7 @@ import { createStore } from "zustand/vanilla";
 import { sha256Hex } from "@/lib/sha256";
 import { notifyTurnComplete, notifyTurnError } from "@/lib/notifications";
 import type { Edge, Node, Viewport, XYPosition } from "@xyflow/react";
+import type { EditList } from "./timeline-core";
 import type { Pattern } from "./pattern";
 
 export type Asset = { id: string; mime: string; bytes: number };
@@ -10,7 +11,7 @@ export type Kind = "image" | "video" | "audio" | "music";
 export type LocalSettings = { voice?: string; rate?: number; pattern?: Pattern };
 export type Params = { size?: string; duration?: number; resolution?: string; aspectRatio?: string };
 export type AudioOptions = {voice?:string; format?:"wav"|"mp3"; instrumental?:boolean};
-export type Request = Params & {
+export type Request = Params & import("./video-options").VideoRequestFields & {
   audioOptions?: AudioOptions;
   kind: Kind; group: number; model: string; prompt: string; references: string[];
 };
@@ -24,14 +25,14 @@ export type Job = {
   tracks?: Asset[];
   taskId?: string; status: Poll["status"] | "sending" | "uncertain"; asset?: Asset; error?: string;
 };
-export type TileData = Params & LocalSettings & {
+export type TileData = Params & LocalSettings & import("./video-options").VideoRequestFields & {
   audioOptions?: AudioOptions;
   engine?: "local"|"cloud";
   kind: "prompt" | "asset" | "group" | Kind; text: string; model?: string; group?: number;
   asset?: Asset; run?: string;
 };
 export type Tile = Node<TileData, "creative">;
-export type Board = { id: string; name: string; nodes: Tile[]; edges: Edge[]; view?: Viewport };
+export type Board = { id: string; name: string; nodes: Tile[]; edges: Edge[]; editList?: EditList; archived?: boolean; favorite?: boolean; view?: Viewport };
 type Library = {
   boards: Board[]; current: string; jobs: Job[]; imported: Asset[]; prompts: string[];
 };
@@ -117,6 +118,10 @@ function restore(key: string, title: string): State {
         !lib.boards.some(b=>b.id===lib.current) ||
         !lib.boards.every(b=>typeof b.name==="string" && Array.isArray(b.edges) && b.nodes.every(n=>n.data?.kind && n.position && typeof n.data.text==="string")) ||
         !lib.jobs.every(j=>j.request?.model && Array.isArray(j.request.references) && j.status)) throw Error();
+    for(const board of lib.boards)if(board.editList!==undefined&&
+      (!Array.isArray(board.editList?.clips)||board.editList.clips.length>48||
+       board.editList.clips.some(c=>!c||!["picture","voice","bed","caption"].includes(c.lane)||
+         typeof c.id!=="string"||typeof c.text!=="string"||![c.seconds,c.start,c.trim,c.gain].every(Number.isFinite))))throw Error();
     // Crash before a server acknowledgement must never retry a paid POST.
     for(const j of lib.jobs) if (j.status==="sending") j.status=j.local?"failed":"uncertain";
     return {...state,lib};
@@ -189,7 +194,7 @@ export function createStudio(email: string, title: string) {
     if(job.local||!job.taskId||!pending(job)||busy.has(job.id))return;
     busy.add(job.id);
     try {
-      const result=await invoke<Poll>("vand_media_poll",{email,kind:job.request.kind,taskId:job.taskId});
+      const result=await invoke<Poll>("vand_media_poll",{email,kind:job.request.kind,taskId:job.taskId,...(job.request.videoOptions?{videoWorkflow:true}:{})});
       if(result.status==="completed"&&!result.asset)throw Error("missing");
       failures.delete(job.id);
       state.setState(s=>({offline:s.offline.filter(id=>id!==job.id)}));

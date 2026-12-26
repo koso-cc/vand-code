@@ -1,0 +1,11 @@
+.vd-director { display: flex; flex-direction: column; gap: 16px; }
+.vd-director .vb-config label,
+.vd-review label { display: flex; flex-direction: column; gap: 5px; color: var(--va-ink); }
+.vd-director textarea { resize: vertical; }
+.vd-director .vd-note { font-size: 12px; line-height: 1.5; color: var(--va-sub); }
+.vd-request { align-self: flex-start; }
+.vd-reload { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vd-review .vb-graph { gap: 12px; }
+.vd-shot { display: flex; flex-direction: column; gap: 9px; margin: 0; }
+.vd-shot legend { padding-inline: 5px; font-size: 12px; font-weight: 600; }
+.va-root .vb-modes { flex-wrap: wrap; }

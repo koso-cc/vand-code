@@ -94,6 +94,7 @@ fn request(kind: Kind) -> MediaRequest {
         kind,
         model: "test-model".into(),
         audio_options: None,
+        video_options: None,
         prompt: "local fixture prompt".into(),
         size: Some("1024x1024".into()),
         resolution: None,
@@ -167,6 +168,87 @@ fn single_image_and_video_payload_match_gateway_fields() {
     assert_eq!(body["resolution"], "720p");
     assert!(body.get("n").is_none());
     assert!(body.get("images").is_none());
+}
+
+#[test]
+fn video_workflows_serialize_only_documented_upstream_fields() {
+    let previous = "https://cdn.example.org/source.mp4?signature=a%2Bb";
+    let first = "https://cdn.example.org/first.png";
+    let last = "https://cdn.example.org/last.jpg";
+    for (request, expected) in [
+        (
+            json!({"group":15,"kind":"video","model":"muse-video-2.0","prompt":"fixture",
+                "duration":4,"aspectRatio":"21:9","references":[],
+                "videoOptions":{"mode":"extend","previousVideoUrl":previous}}),
+            json!({"model":"muse-video-2.0","prompt":"fixture","duration":4,"aspect_ratio":"21:9","previous_video":previous}),
+        ),
+        (
+            json!({"group":15,"kind":"video","model":"sd14-seedance-2.0-fast","prompt":"fixture",
+                "duration":8,"resolution":"720p","references":[],
+                "videoOptions":{"mode":"first_last_frame","firstFrameUrl":first,"lastFrameUrl":last}}),
+            json!({"model":"sd14-seedance-2.0-fast","prompt":"fixture","duration":8,"resolution":"720p",
+                "first_image_url":first,"last_image_url":last}),
+        ),
+        (
+            json!({"group":15,"kind":"video","model":"sd14-seedance-2.0-fast","prompt":"fixture","duration":15,"resolution":"480p",
+                "references":[],"videoOptions":{"mode":"first_last_frame","firstFrameUrl":first}}),
+            json!({"model":"sd14-seedance-2.0-fast","prompt":"fixture","duration":15,"resolution":"480p","first_image_url":first}),
+        ),
+    ] {
+        let request: MediaRequest = serde_json::from_value(request).unwrap();
+        request.validate().unwrap();
+        assert_eq!(request.payload(Vec::new()), expected);
+    }
+}
+
+#[test]
+fn video_workflows_reject_conflicting_fields_wrong_models_and_unsafe_urls() {
+    let valid = "https://cdn.example.org/frame.png";
+    let base = json!({"group":15,"kind":"video","model":"sd14-seedance-2.0-fast","prompt":"fixture",
+        "duration":4,"resolution":"720p","references":[],"videoOptions":{"mode":"first_last_frame","firstFrameUrl":valid}});
+    for (field, value) in [
+        ("kind", json!("image")),
+        ("model", json!("grok-imagine-video")),
+        ("references", json!(["a".repeat(64)])),
+        ("duration", json!(16)),
+        ("resolution", json!("1080p")),
+    ] {
+        let mut input = base.clone();
+        input[field] = value;
+        let input: MediaRequest = serde_json::from_value(input).unwrap();
+        assert_eq!(input.validate(), Err("media_invalid_request"));
+    }
+    for url in [
+        "http://example.org/frame.png",
+        "https:///example.org/frame.png",
+        "https://@example.org/frame.png",
+        "https://user:pass@example.org/frame.png",
+        "https://127.0.0.1/frame.png",
+        "https://localhost/frame.png",
+        "https://[::ffff:127.0.0.1]/frame.png",
+        "https://example.org:80/frame.png",
+        "https://example.org/frame.png#fragment",
+        "https://example.org/frame.png\r\n",
+        "data:image/png;base64,fixture",
+    ] {
+        assert_eq!(
+            transport::validate_video_input_url(url),
+            Err("media_invalid_request")
+        );
+    }
+    let mut tail_only = base.clone();
+    tail_only["videoOptions"] = json!({"mode":"first_last_frame","lastFrameUrl":valid});
+    assert!(serde_json::from_value::<MediaRequest>(tail_only).is_err());
+    let mut mixed = base;
+    mixed["videoOptions"]["previousVideoUrl"] = json!(valid);
+    assert!(serde_json::from_value::<MediaRequest>(mixed).is_err());
+    for url in ["https://192.168.0.1/source.mp4", "file:///source.mp4"] {
+        let input: MediaRequest = serde_json::from_value(json!({"group":15,"kind":"video",
+            "model":"muse-video-2.0","prompt":"fixture","duration":5,"references":[],
+            "videoOptions":{"mode":"extend","previousVideoUrl":url}}))
+        .unwrap();
+        assert_eq!(input.validate(), Err("media_invalid_request"));
+    }
 }
 
 #[test]
@@ -947,6 +1029,43 @@ async fn submits_use_only_fixed_group_routes_and_send_once() {
 }
 
 #[tokio::test]
+async fn video_workflow_posts_to_the_authorized_group_route() {
+    let source = "https://cdn.example.org/source.mp4?signature=a%2Bb";
+    let input: MediaRequest = serde_json::from_value(json!({"group":15,"kind":"video",
+        "model":"muse-video-2.0","prompt":"fixture","duration":10,"references":[],
+        "videoOptions":{"mode":"extend","previousVideoUrl":source}}))
+    .unwrap();
+    input.validate().unwrap();
+    let (gateway, worker) = server(
+        vec![Reply::Http(
+            200,
+            json!({"task_id":"video_1","status":"queued"}).to_string(),
+        )],
+        Duration::from_secs(2),
+    )
+    .await;
+    let task = gateway
+        .submit(
+            "fixture-device-key",
+            input.group,
+            input.kind,
+            false,
+            &input.payload(vec![]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(task, "video_1");
+    let requests = worker.await.unwrap();
+    assert!(requests[0]
+        .head
+        .starts_with("POST /v1/vand/groups/15/videos HTTP/1.1"));
+    assert_eq!(
+        requests[0].body,
+        json!({"model":"muse-video-2.0","prompt":"fixture","duration":10,"previous_video":source})
+    );
+}
+
+#[tokio::test]
 async fn audio_contracts_bind_group_and_keep_accepted_timeout() {
     let speech = json!({"group":15,"kind":"audio","model":"muse-tts","prompt":"sample",
         "audioOptions":{"voice":"fable","format":"wav"},"references":[]});
@@ -1229,4 +1348,38 @@ fn submit_http_error_codes_are_safe_and_preserve_uncertainty() {
         transport::submit_status_error(reqwest::StatusCode::NOT_FOUND),
         "media_endpoint_unavailable"
     );
+}
+
+#[test]
+fn workflow_results_require_matching_completed_task_and_safe_transport() {
+    let url = "https://cdn.example.org/result.mp4";
+    for mut status in [
+        json!({"id":"t1","status":"completed","video_url":url}),
+        json!({"task_id":"t1","status":"completed","data":[{"url":url}]}),
+    ] {
+        assert_eq!(transport::video_result(&status, "t1"), Ok(Some(url)));
+        assert!(transport::video_result(&status, "other").is_err());
+        status["status"] = json!("running");
+        assert!(transport::video_result(&status, "t1").is_err());
+    }
+    let mut status = json!({"id":"t1","status":"completed","video_url":"http://localhost/file"});
+    assert!(transport::video_result(&status, "t1").is_err());
+    status["video_url"] = json!("https://media.example.org/v1/videos/t1/content");
+    assert_eq!(transport::video_result(&status, "t1"), Ok(None));
+}
+
+#[test]
+fn muse_extension_requires_an_explicit_billable_duration_and_media_group() {
+    for (group, duration, ok) in [
+        (15, None, false),
+        (35, Some(4), false),
+        (15, Some(16), false),
+        (15, Some(15), true),
+    ] {
+        let request: MediaRequest = serde_json::from_value(json!({
+            "group":group,"kind":"video","model":"muse-video-2.0","prompt":"fixture","duration":duration,
+            "references":[],"videoOptions":{"mode":"extend","previousVideoUrl":"https://cdn.example.org/a.mp4"}
+        })).unwrap();
+        assert_eq!(request.validate().is_ok(), ok);
+    }
 }

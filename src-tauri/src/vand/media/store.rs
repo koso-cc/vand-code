@@ -357,6 +357,9 @@ fn read_file(path: &Path, limit: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+#[path = "movie.rs"]
+pub(crate) mod movie;
+
 struct StagedFile(PathBuf);
 
 impl Drop for StagedFile {
@@ -383,6 +386,12 @@ fn atomic_write(destination: &Path, bytes: &[u8]) -> Result<()> {
     file.write_all(bytes).map_err(|_| "media_storage")?;
     file.sync_all().map_err(|_| "media_storage")?;
     drop(file);
+    publish(&staged, destination)
+}
+
+fn publish(staged: &StagedFile, destination: &Path) -> Result<()> {
+    #[cfg(unix)]
+    let parent = destination.parent().ok_or("media_invalid_path")?;
     // Recheck after staging, before replacing an existing destination.
     match fs::symlink_metadata(destination) {
         Ok(_) => {
@@ -435,7 +444,7 @@ pub(super) fn extension(mime: &str) -> Result<&'static str> {
     }
 }
 
-pub(super) fn export(selected: &Path, extension: &str, bytes: &[u8]) -> Result<()> {
+fn export_destination(selected: &Path, extension: &str) -> Result<PathBuf> {
     if !selected.is_absolute() {
         return Err("media_invalid_path");
     }
@@ -455,15 +464,20 @@ pub(super) fn export(selected: &Path, extension: &str, bytes: &[u8]) -> Result<(
     {
         return Err("media_export_extension");
     }
+    let parent = fs::canonicalize(selected.parent().ok_or("media_invalid_path")?)
+        .map_err(|_| "media_invalid_path")?;
+    Ok(parent.join(filename))
+}
+
+pub(super) fn export(selected: &Path, extension: &str, bytes: &[u8]) -> Result<()> {
+    let destination = export_destination(selected, extension)?;
     if matches!(extension, "wav" | "mp3") || audio_format::is_candidate(bytes) {
         let (mime, kind) = inspect(bytes)?;
         if kind != Kind::Audio || self::extension(mime)? != extension {
             return Err("media_invalid_format");
         }
     }
-    let parent = fs::canonicalize(selected.parent().ok_or("media_invalid_path")?)
-        .map_err(|_| "media_invalid_path")?;
-    atomic_write(&parent.join(filename), bytes)
+    atomic_write(&destination, bytes)
 }
 
 pub(super) fn inspect(bytes: &[u8]) -> Result<(&'static str, Kind)> {

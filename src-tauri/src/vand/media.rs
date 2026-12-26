@@ -1,8 +1,9 @@
 //! Native Canvas media. Only opaque task/asset IDs and validated media bytes cross IPC.
 //! Device keys and gateway responses stay native. Prompts are never persisted or logged.
 
+pub(crate) mod director;
 mod speech;
-mod store;
+pub(crate) mod store;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -60,6 +61,23 @@ struct AudioOptions {
     instrumental: Option<bool>,
 }
 
+#[derive(Deserialize)]
+#[serde(
+    tag = "mode",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum VideoOptions {
+    Extend {
+        previous_video_url: String,
+    },
+    FirstLastFrame {
+        first_frame_url: String,
+        last_frame_url: Option<String>,
+    },
+}
+
 // Deliberately has no Debug implementation, to keep prompts out of diagnostics.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -74,6 +92,7 @@ pub(crate) struct MediaRequest {
     aspect_ratio: Option<String>,
     references: Vec<String>,
     audio_options: Option<AudioOptions>,
+    video_options: Option<VideoOptions>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -167,6 +186,9 @@ impl MediaRequest {
         {
             return Err("media_invalid_request");
         }
+        if let Some(options) = &self.video_options {
+            self.validate_video_options(options)?;
+        }
         if matches!(self.kind, Kind::Audio | Kind::Music) {
             let options = self.audio_options.as_ref().ok_or("media_invalid_request")?;
             let allowed = match self.kind {
@@ -240,6 +262,48 @@ impl MediaRequest {
         Ok(())
     }
 
+    fn validate_video_options(&self, options: &VideoOptions) -> Result<()> {
+        if self.kind != Kind::Video
+            || self.group != 15
+            || !self.references.is_empty()
+            || self.size.is_some()
+        {
+            return Err("media_invalid_request");
+        }
+        match options {
+            VideoOptions::Extend { previous_video_url }
+                if self.model == "muse-video-2.0"
+                    && self.resolution.is_none()
+                    && self
+                        .duration
+                        .is_some_and(|seconds| (4..=15).contains(&seconds))
+                    && matches!(
+                        self.aspect_ratio.as_deref(),
+                        None | Some("16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "21:9")
+                    ) =>
+            {
+                transport::validate_video_input_url(previous_video_url)
+            }
+            VideoOptions::FirstLastFrame {
+                first_frame_url,
+                last_frame_url,
+            } if self.model == "sd14-seedance-2.0-fast"
+                && matches!(self.resolution.as_deref(), Some("480p" | "720p"))
+                && self
+                    .duration
+                    .is_some_and(|seconds| (4..=15).contains(&seconds))
+                && self.aspect_ratio.is_none() =>
+            {
+                transport::validate_video_input_url(first_frame_url)?;
+                if let Some(last_frame_url) = last_frame_url {
+                    transport::validate_video_input_url(last_frame_url)?;
+                }
+                Ok(())
+            }
+            _ => Err("media_invalid_request"),
+        }
+    }
+
     fn payload(&self, references: Vec<String>) -> Value {
         if let Some(options) = &self.audio_options {
             if self.kind == Kind::Audio {
@@ -262,6 +326,21 @@ impl MediaRequest {
         }
         if let Some(duration) = self.duration {
             body["duration"] = json!(duration);
+        }
+        match &self.video_options {
+            Some(VideoOptions::Extend { previous_video_url }) => {
+                body["previous_video"] = json!(previous_video_url);
+            }
+            Some(VideoOptions::FirstLastFrame {
+                first_frame_url,
+                last_frame_url,
+            }) => {
+                body["first_image_url"] = json!(first_frame_url);
+                if let Some(last_frame_url) = last_frame_url {
+                    body["last_image_url"] = json!(last_frame_url);
+                }
+            }
+            None => {}
         }
         if !references.is_empty() {
             // Both gateway image edits and video creation accept this JSON field.
@@ -333,6 +412,7 @@ pub(crate) async fn vand_media_poll(
     email: String,
     kind: Kind,
     task_id: String,
+    video_workflow: Option<bool>,
 ) -> Result<PollResult> {
     let _permit = OPERATIONS.try_acquire().map_err(|_| "media_busy")?;
     if !valid_task_id(&task_id) {
@@ -365,6 +445,12 @@ pub(crate) async fn vand_media_poll(
         }
         let bytes = match kind {
             Kind::Image => transport::download_image(transport::image_url(&body)?).await?,
+            Kind::Video if video_workflow == Some(true) => {
+                match transport::video_result(&body, &task_id)? {
+                    Some(url) => transport::download_asset(url, MAX_VIDEO_BYTES).await?,
+                    None => gateway.video_content(&key, &task_id).await?,
+                }
+            }
             Kind::Video => gateway.video_content(&key, &task_id).await?,
             Kind::Audio | Kind::Music => {
                 let mut tracks = Vec::new();

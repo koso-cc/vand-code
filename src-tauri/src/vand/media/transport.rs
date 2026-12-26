@@ -213,6 +213,30 @@ pub(super) fn audio_urls<'a>(body: &'a Value, kind: Kind, id: &str) -> Result<Ve
     Ok(urls)
 }
 
+// Only consume a result from the authenticated poll of this exact task. Raw
+// URLs never reach the webview and the pinned asset downloader sends no key.
+pub(super) fn video_result<'a>(body: &'a Value, task: &str) -> Result<Option<&'a str>> {
+    let body = task_body(body);
+    if task_status(body)? != Status::Completed
+        || submitted_id(body).map_err(|_| "media_protocol")? != task
+    {
+        return Err("media_protocol");
+    }
+    let Some(raw) = body
+        .get("video_url")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .or_else(|| body.pointer("/data/0/url").and_then(Value::as_str))
+    else {
+        return Ok(None);
+    };
+    let url = storage_url(raw)?;
+    if url.path().ends_with(&format!("/videos/{task}/content")) {
+        return Ok(None);
+    }
+    Ok(Some(raw))
+}
+
 pub(super) fn image_url(body: &Value) -> Result<&str> {
     let body = task_body(body);
     if let Some(data) = body.pointer("/result/data").and_then(Value::as_array) {
@@ -292,6 +316,24 @@ pub(super) fn storage_url(raw: &str) -> Result<reqwest::Url> {
         return Err("media_unsafe_download");
     }
     Ok(url)
+}
+
+pub(super) fn validate_video_input_url(raw: &str) -> Result<()> {
+    let (_, url_tail) = raw.split_once("://").ok_or("media_invalid_request")?;
+    let authority = url_tail.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty()
+        || authority.contains('@')
+        || raw
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control() || ch == '\\')
+    {
+        return Err("media_invalid_request");
+    }
+    // The gateway must validate where the URL resolves before upstream fetches it.
+    // The desktop only checks the URL syntax and never fetches these inputs.
+    storage_url(raw)
+        .map(|_| ())
+        .map_err(|_| "media_invalid_request")
 }
 
 fn public_v4(ip: Ipv4Addr) -> bool {

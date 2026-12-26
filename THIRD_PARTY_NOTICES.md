@@ -6,6 +6,15 @@ notices and license texts are reproduced here as their licenses require.
 
 ---
 
+## Mediabunny 1.66.8
+
+Copyright (c) 2026-present, Vanilagy and contributors.
+
+This application bundles unmodified Mediabunny under the Mozilla Public
+License 2.0. Its source is available in the src directory of the
+[exact published package](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz).
+[License text](https://www.mozilla.org/MPL/2.0/).
+
 ## TokenTracker
 
 - Upstream: https://github.com/xiufengsun/tokentracker (referenced at v1.4.15, commit `4cf3e212`)

@@ -1,0 +1,40 @@
+.va-root .va-modal:has(.vt-editor){width:min(1060px,96vw);max-height:94dvh}
+.va-root .vt-open{background:var(--va-soft);color:var(--va-link)}
+.vt-editor,.vt-editor fieldset,.vt-settings{display:grid;align-content:start;gap:13px;min-width:0}
+.vt-editor fieldset{padding:0;margin:0;border:0}
+.vt-bar,.vt-track>span,.vt-ruler{display:flex;align-items:center;gap:6px;min-width:0}
+.vt-bar{flex-wrap:wrap}
+.va-root .vt-bar select{width:auto;max-width:min(215px,60vw);flex:1}
+.va-root .vt-project{flex:1;overflow-wrap:anywhere;justify-content:start}
+.vt-work{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(250px,1fr);gap:16px}
+.vt-player{background:#11141b;border-radius:10px;display:flex;align-items:center;justify-content:center;
+  height:clamp(208px,33vh,328px);overflow:hidden;min-width:0;color:#cdd5e1}
+.vt-player span{max-width:80%;overflow-wrap:anywhere;white-space:pre-line}
+.vt-player img,.vt-player video{width:100%;height:100%;object-fit:contain}
+.vt-player audio{width:90%}
+.vt-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.vt-tracks{display:grid;grid-template-columns:92px minmax(0,1fr);gap:4px;align-items:center}
+.vt-ruler{justify-content:space-between;font-variant-numeric:tabular-nums}
+.vt-track{display:contents}
+.vt-track>span{font-size:12px;color:var(--va-sub)}
+.vt-track>div{position:relative;border-radius:6px;background:var(--va-field);overflow:hidden}
+.vt-track i{position:absolute;inset-block:0;width:2px;background:#ff6150;pointer-events:none}
+.va-root .vt-track button{display:flex;position:absolute;justify-content:start;overflow:hidden;
+  padding:0 6px;border:2px solid var(--va-paper);min-width:6px;color:#172840;border-radius:6px;height:36px;font-size:12px}
+.vt-track button span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.va-root .vt-track .vt-picture{background:#bed7fa}
+.va-root .vt-track .vt-voice{background:#a2e3d4}
+.va-root .vt-track .vt-bed{background:#d5c5ff}
+.va-root .vt-track .vt-caption{background:#ffe1a6}
+.va-root .vt-track button[aria-pressed=true]{border-color:var(--va-link);color:#172840}
+.va-root .vt-track button:enabled:hover{filter:brightness(.95);color:#172840}
+.vt-footer{min-height:40px}
+.vt-footer progress{flex:1;accent-color:var(--va-link)}
+@media(max-width:1140px){.va-root .va-header .va-blueprints span{display:none}}
+@media(max-width:720px){
+  .vt-work{grid-template-columns:minmax(0,1fr)}
+  .vt-tracks{grid-template-columns:58px minmax(0,1fr)}
+  .vt-track>span svg,.vt-ruler small:nth-child(even){display:none}
+  .va-root .va-header{overflow-x:auto}
+  .va-root .va-header select{min-width:58px}
+}

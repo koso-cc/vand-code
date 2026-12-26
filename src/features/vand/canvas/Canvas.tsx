@@ -15,6 +15,10 @@ import { CreativeNode, Context, icons, Preview } from "./Nodes";
 import { Generate, Modal, RequestSummary } from "./Generate";
 import { Blueprints } from "./Blueprints.tsx";
 import { Batch } from "./Batch";
+import { Timeline } from "./Timeline";
+import { Collection } from "./Collection";
+import { Projects } from "./Projects";
+import { Clapperboard, Folders, Library } from "lucide-react";
 import { AudioTools } from "./AudioTools";
 import { link, tile, duplicateSelection, newBoard, toggleFrame, mayConnect, pending, mediaError,
   type Studio, type Asset, type Tile, type TileData, type Board, type Job } from "./studio";
@@ -57,13 +61,15 @@ export default function Canvas(props:Props){
   </dialog>;
 }
 type EditorProps=Props&{board:Board;groups:MediaGroup[];groupId:number;setGroup:(id:number)=>void;reload:()=>void;status:string};
-function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:EditorProps){
+function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,status}:EditorProps){
   const {t}=useTranslation("vandCanvas");
+  const {t:movie}=useTranslation("vandTimeline");
   const {lib,error,offline}=useStore(studio.state);
   const {jobs,imported}=lib;
   const [pane,setPane]=useState<Pane>("params");
   const [focus,setFocus]=useState(() => board.nodes.find(n=>["image","video","audio","music"].includes(n.data.kind))?.id);
   const [templates,showTemplates]=useState(false);
+  const [panelOpen,openPanel]=useState<"timeline"|"library"|"projects">();
   const [batch,showBatch]=useState(false);
   const [preview,show]=useState<Asset>();
   const [remove,setRemove]=useState(false);
@@ -114,7 +120,7 @@ function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:Edito
       const b=current();
       other.current.push(b);
       // History edits the graph, never rewinds a paid task or its output.
-      save({...target,view:b.view,nodes:target.nodes.map(n=>{
+      save({...target,view:b.view,archived:b.archived,favorite:b.favorite,nodes:target.nodes.map(n=>{
         const last=studio.lib().jobs.find(j=>j.node===n.id);
         return last?{...n,data:{...n.data,run:last.id}}:n;
       })});
@@ -262,13 +268,20 @@ function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:Edito
         {action("back",<ArrowLeft/>,close)}
         <strong>V&amp; Canvas</strong>
         <select aria-label={t("title")} value={board.id} onChange={e=>studio.save({...lib,current:e.target.value})}>
-          {lib.boards.map(b=><option key={b.id} value={b.id}>{b.name||t("untitled")}</option>)}
+          {lib.boards.filter(b=>!b.archived||b.id===board.id).map(b=><option key={b.id} value={b.id}>{b.name||t("untitled")}</option>)}
         </select>
+        <button aria-label={movie("projectList")} title={movie("projectList")} onClick={()=>openPanel("projects")}><Folders/></button>
         {action("newBoard",<CirclePlus/>,makeBoard)}
         {action("rename",<Pencil/>,()=>{fold(false);setPane("params");setFocus(undefined)})}
         {action("removeBoard",<Trash2/>,()=>setRemove(true))}
         <button className="va-blueprints" title={t("templates")} aria-label={t("templates")} onClick={()=>showTemplates(true)}>
           <LayoutTemplate/><span>{t("templates")}</span>
+        </button>
+        <button className="va-blueprints" title={movie("libraryOpen")} aria-label={movie("libraryOpen")} onClick={()=>openPanel("library")}>
+          <Library/><span>{movie("libraryOpen")}</span>
+        </button>
+        <button className="va-blueprints vt-open" title={movie("cut")} aria-label={movie("cut")} onClick={()=>openPanel("timeline")}>
+          <Clapperboard/><span>{movie("cut")}</span>
         </button>
         <div className="va-spacer"/>
         <small className="va-saved">{t(error?"saveError":"saved")}</small>
@@ -369,7 +382,11 @@ function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:Edito
           const Icon=panes[k];return <button key={k} title={t(k)} aria-pressed={!folded&&pane===k} onClick={()=>panel(k)}><Icon/><span>{t(k)}</span></button>;
         })}</nav>
       </div>
-      {templates&&<Blueprints close={()=>showTemplates(false)} onCreate={b=>{
+      {panelOpen==="timeline"&&<Timeline board={board} studio={studio} assets={assets} close={()=>openPanel(undefined)}
+        save={(editList,key)=>editBoard({...current(),editList},key?"cut-"+key:"")}/>}
+      {panelOpen==="projects"&&<Projects studio={studio} close={()=>openPanel(undefined)}/>}
+      {panelOpen==="library"&&<Collection studio={studio} board={board} assets={assets} close={()=>openPanel(undefined)} append={append} origin={center()}/>}
+      {templates&&<Blueprints profile={profile} close={()=>showTemplates(false)} onCreate={b=>{
         const v=studio.lib();
         studio.save({...v,current:b.id,boards:[b,...v.boards]});
       }}/>}

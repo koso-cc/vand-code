@@ -5,6 +5,10 @@ import { Sparkles, X, Unlink, Bookmark } from "lucide-react";
 import { estimate, type MediaGroup, type MediaModel } from "./catalog";
 import { Context, Preview } from "./Nodes";
 import { inputs, pending, type Asset, type Board, type Job, type Params, type Request, type Tile, type TileData } from "./studio";
+import { videoInputIssue, type VideoOptions, type VideoRequestFields } from "./video-options";
+import "./video-copy";
+
+type GenerationRequest = Request & VideoRequestFields;
 
 export function Modal({title,close,children}:{title:string;close:()=>void;children:ReactNode}){
   const element=useRef<HTMLDialogElement>(null);
@@ -25,7 +29,7 @@ function params(m:MediaModel,d:Params):Params {
     duration:defaultOf(m.durations,d.duration),aspectRatio:defaultOf(m.aspectRatios,d.aspectRatio) };
 }
 
-export function RequestSummary({request:r,cost,assets}:{request:Request;cost:string;assets:Asset[]}){
+export function RequestSummary({request:r,cost,assets}:{request:GenerationRequest;cost:string;assets:Asset[]}){
   const {t}=useTranslation("vandCanvas");
   return <div className="va-summary">
     <b>{r.model}</b>
@@ -33,6 +37,11 @@ export function RequestSummary({request:r,cost,assets}:{request:Request;cost:str
     <p>{r.prompt}</p>
     {r.audioOptions&&<small>{r.kind==="music"?t(r.audioOptions.instrumental?"instrumental":"standard"):
       [r.audioOptions.voice,r.audioOptions.format?.toUpperCase()].join(" · ")}</small>}
+    {r.videoOptions?.mode==="extend"&&<p>{t("videoPreviousUrl")} · {r.videoOptions.previousVideoUrl}</p>}
+    {r.videoOptions?.mode==="first_last_frame"&&<>
+      <p>{t("videoFirstUrl")} · {r.videoOptions.firstFrameUrl}</p>
+      {r.videoOptions.lastFrameUrl&&<p>{t("videoLastUrl")} · {r.videoOptions.lastFrameUrl}</p>}
+    </>}
     {r.references.length>0&&<div className="va-refs">{r.references.map(id=>{
       const asset=assets.find(a=>a.id===id);
       return asset?<Preview key={id} asset={asset}/>:<small key={id}>{t("linkMissing")}</small>;
@@ -42,36 +51,46 @@ export function RequestSummary({request:r,cost,assets}:{request:Request;cost:str
 }
 export function Generate({node,board,groups,assets,jobs,change,disconnect,bookmark,importReference,groupId,setGroup}:{
   node:Tile;board:Board;groups:MediaGroup[];assets:Asset[];jobs:Job[];
-  change:(data:Partial<TileData>)=>void;disconnect:(id:string)=>void;bookmark:(text:string)=>void;importReference:()=>void;
+  change:(data:Partial<TileData>&VideoRequestFields)=>void;disconnect:(id:string)=>void;bookmark:(text:string)=>void;importReference:()=>void;
   groupId:number;setGroup:(id:number)=>void;
 }){
   const {studio}=useContext(Context);
   const {t,i18n}=useTranslation("vandCanvas");
-  const [confirm,setConfirm]=useState<{request:Request;cost:string}|null>(null);
+  const [confirm,setConfirm]=useState<{request:GenerationRequest;cost:string}|null>(null);
   const submitting=useRef(false);
   const locked=useStore(studio.state,s=>s.error);
-  const d=node.data;
+  const d:TileData&VideoRequestFields=node.data;
   const group=groups.find(g=>g.id===(d.group??groupId));
   const isImage=d.kind==="image";
-  const models=group?.models.filter(m=>m.kind===d.kind&&m.canGenerate!==false)??[];
+  const models=group?.models.filter(m=>m.kind===d.kind&&(m.canGenerate!==false||m.videoWorkflow==="extend"))??[];
   const {prompt,references,missing}=inputs(board,node,jobs);
-  const matches=(m:MediaModel)=>m.minRefs<=references.length&&m.maxRefs>=references.length;
+  const matches=(m:MediaModel)=>m.canGenerate!==false&&m.minRefs<=references.length&&m.maxRefs>=references.length;
   const preferred=isImage?"gpt-image-2-1k":"grok-imagine-video";
   const model=d.model?models.find(m=>m.id===d.model):models.find(m=>m.id===preferred&&matches(m))??models.find(matches)??models[0];
   const input=paramsOrEmpty(model,d);
   const job=jobs.find(j=>j.id===d.run);
   const incomplete=jobs.some(j=>j.node===node.id&&pending(j));
-  const price=model?estimate(model,{...input,references},i18n.language.startsWith("zh")?"zh":"en"):"";
+  const videoOptions=isImage?undefined:d.videoOptions;
+  const workflow=model?.videoWorkflow;
+  const videoIssue=videoInputIssue(videoOptions,workflow,references.length);
+  const price=model?estimate(model,{...input,references,videoOptions},i18n.language.startsWith("zh")?"zh":"en"):"";
   const error=!group?(d.group?t("unavailable"):t("chooseGroup")):
     !models.length?t("unavailableKind"):!model?t("unavailable"):
-    missing?t("missing"):references.length<model.minRefs||references.length>model.maxRefs?
+    missing?t("missing"):videoIssue?t(videoIssue):references.length<model.minRefs||references.length>model.maxRefs?
     t("limits",{count:references.length,min:model.minRefs,max:model.maxRefs}):
     !prompt?t("noPrompt"):prompt.length>4000?t("tooLong"):"";
-  const request:Request={group:group?.id??0,model:model?.id??"",kind:isImage?"image":"video",prompt,references,...input};
+  const request:GenerationRequest={group:group?.id??0,model:model?.id??"",kind:isImage?"image":"video",prompt,references,...input,
+    ...(videoOptions?{videoOptions}:{})};
   const options=(key:keyof Params,values:(string|number)[],label:string)=>values.length>0&&
     <label>{t(label)}<select value={input[key]??""} onChange={e=>change({[key]:key==="duration"?Number(e.target.value):e.target.value})}>
       {values.map(v=><option key={v} value={v}>{v}</option>)}</select></label>;
-  const clear={size:undefined,resolution:undefined,aspectRatio:undefined,duration:undefined};
+  const clear={size:undefined,resolution:undefined,aspectRatio:undefined,duration:undefined,videoOptions:undefined};
+  const frames=videoOptions?.mode==="first_last_frame"?videoOptions:undefined;
+  const previous=videoOptions?.mode==="extend"?videoOptions.previousVideoUrl:"";
+  const editVideo=(options?:VideoOptions)=>change({videoOptions:options});
+  const urlInput=(label:string,value:string,update:(url:string)=>void)=><label>{t(label)}
+    <input type="url" maxLength={8192} spellCheck={false} placeholder="https://" value={value} onChange={e=>update(e.target.value.trim())}/>
+  </label>;
   const links=board.edges.filter(e=>e.target===node.id);
   return <>
     <label>{t("billing")}
@@ -84,12 +103,21 @@ export function Generate({node,board,groups,assets,jobs,change,disconnect,bookma
     {!group&&groups.length>0&&!groups.some(g=>g.id===15)&&<p>{t("noDefault")}</p>}
     <label>{t("model")}<select value={model?.id??""} onChange={e=>change({model:e.target.value,group:group?.id,...clear})}>
       <option value="" disabled>{t("chooseModel")}</option>
-      {models.map(m=><option key={m.id} value={m.id}>{m.id}</option>)}
+      {models.map(m=><option key={m.id} value={m.id}>{m.id}{m.videoWorkflow==="extend"&&` · ${t("videoExtendMode")}`}</option>)}
     </select></label>
     {model&&<div className="va-params">
       {options("size",model.sizes,"size")}{options("aspectRatio",model.aspectRatios,"aspect")}
       {options("resolution",model.resolutions,"resolution")}{options("duration",model.durations,"duration")}
     </div>}
+    {workflow==="extend"&&urlInput("videoPreviousUrl",previous,previousVideoUrl=>editVideo({mode:"extend",previousVideoUrl}))}
+    {workflow==="first_last_frame"&&<>
+      <button type="button" aria-pressed={!!frames} onClick={()=>editVideo(frames?undefined:{mode:"first_last_frame",firstFrameUrl:""})}>{t("videoFrameMode")}</button>
+      {frames&&<>
+        {urlInput("videoFirstUrl",frames.firstFrameUrl,firstFrameUrl=>editVideo({...frames,firstFrameUrl}))}
+        {urlInput("videoLastUrl",frames.lastFrameUrl??"",lastFrameUrl=>editVideo({...frames,lastFrameUrl:lastFrameUrl||undefined}))}
+      </>}
+    </>}
+    {videoOptions&&workflow!==videoOptions.mode&&<button onClick={()=>editVideo()}>{t("videoClearMode")}</button>}
     {links.length===0?<small>{t("inputHint")}</small>:links.map(e=>{
       const from=board.nodes.find(n=>n.id===e.source);
       const image=from?.data.asset??jobs.find(j=>j.id===from?.data.run)?.asset;
@@ -111,7 +139,7 @@ export function Generate({node,board,groups,assets,jobs,change,disconnect,bookma
         disabled={d.text.includes(t(key))||d.text.length+t(key).length>=4000}>{t(key)}</option>)}
     </select></label>}
     {prompt&&<button onClick={()=>bookmark(prompt)} disabled={prompt.length>4000}><Bookmark size={15}/>{t("savePrompt")}</button>}
-    {model&&model.maxRefs>0&&references.length<model.maxRefs&&<button onClick={importReference}>＋ {t("addRef")}</button>}
+    {model&&!videoOptions&&workflow!=="extend"&&model.maxRefs>0&&references.length<model.maxRefs&&<button onClick={importReference}>＋ {t("addRef")}</button>}
     {model&&<div className="va-cost">{t("fee")} · {price}</div>}
     {error&&<p>{error}</p>}
     {job&&["failed","uncertain","expired"].includes(job.status)&&<p className="va-error">{t(job.status==="failed"?job.error||job.status:job.status)}</p>}
@@ -120,7 +148,7 @@ export function Generate({node,board,groups,assets,jobs,change,disconnect,bookma
     {confirm&&<Modal title={t("paid")} close={()=>setConfirm(null)}>
       <b>{group?.name}</b>
       <RequestSummary {...confirm} assets={assets}/>
-      <p>{t("privacy")}</p>
+      <p>{t(confirm.request.videoOptions?"videoPrivacy":"privacy")}</p>
       {job&&<p>{t("historyHint")}</p>}
       <div className="va-actions">
         <button onClick={()=>setConfirm(null)}>{t("cancel")}</button>
