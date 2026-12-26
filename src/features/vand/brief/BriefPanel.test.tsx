@@ -11,6 +11,14 @@ import type { Profile } from "../billing";
 import { BriefPanel } from "./BriefPanel";
 import * as briefData from "./brief-data";
 
+// Desktop component tests must not open the browser bridge or schedule reconnects in jsdom.
+vi.mock("@/lib/transport", () => ({
+  isWeb: false, webToken: null,
+  invoke: vi.fn(async () => null),
+  listen: vi.fn(async () => () => {}),
+  serverVersion: vi.fn(async () => null),
+}));
+
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const workspace = "D:/Project";

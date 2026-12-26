@@ -3,21 +3,30 @@ import { createStore } from "zustand/vanilla";
 import { sha256Hex } from "@/lib/sha256";
 import { notifyTurnComplete, notifyTurnError } from "@/lib/notifications";
 import type { Edge, Node, Viewport, XYPosition } from "@xyflow/react";
+import type { Pattern } from "./pattern";
 
 export type Asset = { id: string; mime: string; bytes: number };
-export type Kind = "image" | "video";
+export type Kind = "image" | "video" | "audio" | "music";
+export type LocalSettings = { voice?: string; rate?: number; pattern?: Pattern };
 export type Params = { size?: string; duration?: number; resolution?: string; aspectRatio?: string };
+export type AudioOptions = {voice?:string; format?:"wav"|"mp3"; instrumental?:boolean};
 export type Request = Params & {
+  audioOptions?: AudioOptions;
   kind: Kind; group: number; model: string; prompt: string; references: string[];
 };
 export type Poll = {
+  tracks?: Asset[];
   status: "queued" | "running" | "completed" | "failed" | "expired"; asset?: Asset; error?: string;
 };
 export type Job = {
   id: string; board: string; node: string; created: number; request: Request; cost: string;
+  local?: LocalSettings;
+  tracks?: Asset[];
   taskId?: string; status: Poll["status"] | "sending" | "uncertain"; asset?: Asset; error?: string;
 };
-export type TileData = Params & {
+export type TileData = Params & LocalSettings & {
+  audioOptions?: AudioOptions;
+  engine?: "local"|"cloud";
   kind: "prompt" | "asset" | "group" | Kind; text: string; model?: string; group?: number;
   asset?: Asset; run?: string;
 };
@@ -39,7 +48,8 @@ export function newBoard(name: string): Board {
 export function mayConnect(b: Board, source: string, target: string) {
   if (source === target || b.edges.some(e => e.source === source && e.target === target)) return false;
   const from = b.nodes.find(n => n.id === source)?.data, to = b.nodes.find(n => n.id === target)?.data;
-  if (!from || !to || !["image","video"].includes(to.kind)) return false;
+  if (!from || !to || !["image","video","audio","music"].includes(to.kind)) return false;
+  if ((to.kind === "audio" || to.kind === "music") && from.kind !== "prompt") return false;
   if (!(from.kind === "prompt" || from.kind === "image" || from.asset?.mime.startsWith("image/"))) return false;
   const stack = [target], seen = new Set<string>();
   while (stack.length) {
@@ -108,7 +118,7 @@ function restore(key: string, title: string): State {
         !lib.boards.every(b=>typeof b.name==="string" && Array.isArray(b.edges) && b.nodes.every(n=>n.data?.kind && n.position && typeof n.data.text==="string")) ||
         !lib.jobs.every(j=>j.request?.model && Array.isArray(j.request.references) && j.status)) throw Error();
     // Crash before a server acknowledgement must never retry a paid POST.
-    for(const j of lib.jobs) if (j.status==="sending") j.status="uncertain";
+    for(const j of lib.jobs) if (j.status==="sending") j.status=j.local?"failed":"uncertain";
     return {...state,lib};
   } catch { return {...state,error:true,damaged:true}; }
 }
@@ -136,15 +146,35 @@ export function createStudio(email: string, title: string) {
     const v=lib();
     save({...v,jobs:v.jobs.map(j=>j.id===id?{...j,...patch}:j)});
   }
-  async function submit(boardId:string,nodeId:string,request:Request,cost:string){
+  function begin(boardId:string,nodeId:string,request:Request,cost:string,local?:LocalSettings){
     const v=lib();
-    if(state.getState().error || !v.boards.some(b=>b.id===boardId&&b.nodes.some(n=>n.id===nodeId)) ||
+    if(state.getState().error || !v.boards.some(b=>b.id===boardId&&b.nodes.some(n=>n.id===nodeId&&n.data.kind===request.kind)) ||
        v.jobs.some(j=>j.node===nodeId&&pending(j)))return false;
-    const job:Job={id:uid(),node:nodeId,board:boardId,request,cost,status:"sending",created:Date.now()};
+    const job:Job={id:uid(),node:nodeId,board:boardId,request,cost,local,status:"sending",created:Date.now()};
     if(!save({...v, jobs:[job,...v.jobs],boards:v.boards.map(b=>b.id!==boardId?b:{...b,
       nodes:b.nodes.map(n=>n.id===nodeId?{...n,data:{...n.data,run:job.id}}:n)})})){
       state.setState({lib:v});return false;
     }
+    return job;
+  }
+  async function renderLocal(boardId:string,nodeId:string,kind:"audio"|"music",prompt:string,
+    model:string,local:LocalSettings,work:()=>Promise<Asset>){
+    const job=begin(boardId,nodeId,{kind,prompt,model,group:0,references:[]},"",local);
+    if(!job)return false;
+    try {
+      const asset=await work();
+      if(!asset?.mime.startsWith("audio/")) throw Error("media_invalid_format");
+      update(job.id,{asset,status:"completed"});
+    }catch(err){
+      update(job.id,{status:"failed",error:mediaError(err)});
+    }
+    return true;
+  }
+  async function submit(boardId:string,nodeId:string,request:Request,cost:string){
+    if((request.kind==="audio"||request.kind==="music")&&
+      (request.group!==15||!request.audioOptions||request.references.length))return false;
+    const job=begin(boardId,nodeId,request,cost);
+    if(!job)return false;
     try {
       const {taskId}=await invoke<{taskId:string}>("vand_media_submit",{email,request});
       if(!taskId)throw new Error("uncertain");
@@ -156,14 +186,14 @@ export function createStudio(email: string, title: string) {
     return true;
   }
   async function poll(job:Job){
-    if(!job.taskId||!pending(job)||busy.has(job.id))return;
+    if(job.local||!job.taskId||!pending(job)||busy.has(job.id))return;
     busy.add(job.id);
     try {
       const result=await invoke<Poll>("vand_media_poll",{email,kind:job.request.kind,taskId:job.taskId});
       if(result.status==="completed"&&!result.asset)throw Error("missing");
       failures.delete(job.id);
       state.setState(s=>({offline:s.offline.filter(id=>id!==job.id)}));
-      if(job.status!==result.status)update(job.id,{status:result.status,asset:result.asset,
+      if(job.status!==result.status)update(job.id,{status:result.status,asset:result.asset,tracks:result.tracks,
         error:result.error?mediaError(result.error):undefined});
       if(result.status==="completed")void notifyTurnComplete("media-"+job.id).catch(()=>{});
       if(result.status==="failed")void notifyTurnError("media-"+job.id).catch(()=>{});
@@ -186,7 +216,7 @@ export function createStudio(email: string, title: string) {
       if (job.taskId&&pending(job)&&(retryAt.get(job.id)??0)<=Date.now())void poll(job);
     }
   }
-  return {email,state,lib,save,submit,poll,tick};
+  return {email,state,lib,save,submit,renderLocal,poll,tick};
 }
 
 export function mediaError(err: unknown){
@@ -194,6 +224,7 @@ export function mediaError(err: unknown){
   if(/401|403|unauthorized|forbidden|auth|group/i.test(s))return "access";
   if(/402|balance|credit|payment_required/i.test(s))return "funds";
   if(/media_busy/i.test(s))return "mediaBusy";
+  if(/speech|voice|tts/i.test(s))return "speechError";
   if(/unsafe_download|protocol|download/i.test(s))return "readError";
   if(/429|rate.limit/i.test(s))return "limit";
   if(/413|too.large|oversize/i.test(s))return "large";

@@ -150,7 +150,20 @@ describe("Canvas media capabilities", () => {
     expect(item.resolutions).toEqual(["1080p"]);
   });
 
-  it("does not enable unknown aliases, special workflows, unsupported platforms or audio/music", () => {
+  it("enables only documented per-request sound models in authorized group 15",()=>{
+    const pricing={billing_mode:"per_request",per_request_price:0.5};
+    for(const name of ["muse-tts","suno-v6","suno-v6-wild","suno-v6-mini"]){
+      const item=offer(pricing,{},name);
+      expect(item.canGenerate).toBe(true);
+      expect(estimate(item,noReferences,"zh")).toContain("CNY");
+      const other=mediaGroups({groups:[group(35,[model(name,pricing)])]},profile);
+      expect(other[0].models[0].canGenerate).toBe(false);
+    }
+    for(const id of ["minimax-audio-voice-clone","lyria-3.5","su2-suno-v6"]){
+      expect(offer(pricing,{},id).canGenerate).toBe(false);
+    }
+  });
+  it("does not enable unknown aliases, special workflows, unsupported platforms or mispriced audio/music", () => {
     for (const id of ["sd99-seedance-2.5", "sora-99", "omni-v2v", "muse-video-2.0", "suno-v6", "muse-tts"]) {
       expect(offer({}, {}, id).canGenerate).toBe(false);
     }

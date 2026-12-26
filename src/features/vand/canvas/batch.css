@@ -1,0 +1,126 @@
+.va-root .va-modal.va-batch {
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  padding: 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.va-batch :is(h2, p) {
+  margin: 0;
+}
+
+.va-batch__models,
+.va-batch__prompts,
+.va-batch__jobs {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: 0;
+}
+
+.va-batch__models legend {
+  margin-bottom: 6px;
+  color: var(--va-sub);
+  font-size: 12px;
+}
+
+.va-batch__model-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 4px 12px;
+  max-height: 166px;
+  overflow: auto;
+  padding: 3px;
+}
+
+.va-root .va-batch__model-list label {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  padding: 5px 0;
+  color: var(--va-ink);
+  cursor: pointer;
+}
+
+.va-root .va-batch__model-list input {
+  appearance: auto;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  flex: none;
+  accent-color: var(--va-link);
+}
+
+.va-batch__prompt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.va-root .va-batch__prompt button {
+  align-self: start;
+  margin-top: 23px;
+}
+
+.va-root .va-batch__add {
+  justify-self: start;
+  border: 1px solid var(--va-line);
+}
+
+.va-batch__totals {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--va-field);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.va-batch__jobs {
+  list-style: none;
+}
+
+.va-batch__jobs li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--va-line);
+  border-radius: 8px;
+}
+
+.va-batch__jobs p {
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.va-batch .va-batch__estimate {
+  color: var(--va-link);
+  font-variant-numeric: tabular-nums;
+}
+
+.va-batch__references {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.va-root .va-batch__references .va-preview {
+  width: 44px;
+  min-height: 44px;
+  aspect-ratio: 1;
+}
+
+.va-batch__progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--va-link);
+}

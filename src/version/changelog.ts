@@ -27,6 +27,30 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.3.0",
+    date: "2026-12-26",
+    content: {
+      zh: `**V& Code v1.3.0 · 从分镜到配音**
+- 用六种模板或一段描述在本机搭建分镜。可从视频预览截取当前画面，作为下个镜头的参考图。
+- 授权「多媒体-特价」后可使用 Muse 配音与 Suno 音乐，试听并分别导出多条结果。
+- 本机节拍编辑器支持试听和导出 WAV。Windows 还可使用已安装的系统语音离线配音。
+- 图片和视频支持批量对比。确认清单与预估费用后依次提交，遇到失败或结果不明即停止。预算仅核对预估金额。
+- Windows 文件未签名，macOS 应用未经 Apple 公证。安装前请核对 SHA-256。`,
+      en: `**V& Code v1.3.0 · Storyboards and sound**
+- Build a storyboard locally from a brief or one of six templates. Capture a video frame as a reference for the next shot.
+- With Media Special access, use Muse speech and Suno music. Preview and export individual results.
+- Edit beats and export WAV files locally. Windows also supports offline narration with installed system voices.
+- Review a batch of image or video variations and their estimated costs before submitting in sequence. A failed or uncertain task stops the queue. Estimates are not a spending cap.
+- Windows packages are unsigned. macOS apps are not notarized. Verify SHA-256 before installing.`,
+      ko: `**V& Code v1.3.0 · 스토리보드와 사운드**
+- 설명이나 템플릿 6종으로 기기에서 스토리보드를 만들고, 영상의 한 프레임을 다음 장면의 참고 이미지로 사용하세요.
+- 멀티미디어 특가 그룹 승인 후 Muse 음성과 Suno 음악을 생성하고 각 결과를 미리 듣거나 저장할 수 있습니다.
+- 기기에서 비트를 편집하고 WAV로 저장하세요. Windows에서는 설치된 시스템 음성으로 오프라인 내레이션도 만들 수 있습니다.
+- 이미지와 동영상 작업 목록 및 예상 비용을 확인한 뒤 순차적으로 제출합니다. 작업이 실패하거나 상태가 불확실하면 중단합니다. 예산은 예상 비용 비교용입니다.
+- Windows 패키지는 서명되지 않았고 macOS 앱은 공증되지 않았습니다. 설치 전 SHA-256을 확인하세요.`,
+    },
+  },
+  {
     version: "1.2.0",
     date: "2026-12-26",
     content: {

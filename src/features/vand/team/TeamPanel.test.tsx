@@ -6,6 +6,14 @@ import { supportsWindowsVandOperations } from "../platform";
 import { TeamPanel } from "./TeamPanel";
 import { teamKey, useTeams, type Source } from "./team";
 
+// Desktop component tests must not open the browser bridge or schedule reconnects in jsdom.
+vi.mock("@/lib/transport", () => ({
+  isWeb: false, webToken: null,
+  invoke: vi.fn(async () => null),
+  listen: vi.fn(async () => () => {}),
+  serverVersion: vi.fn(async () => null),
+}));
+
 vi.mock("../platform", () => ({ supportsWindowsVandOperations: vi.fn() }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;

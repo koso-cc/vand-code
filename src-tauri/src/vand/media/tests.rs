@@ -1,4 +1,37 @@
 use super::*;
+
+#[test]
+fn local_capture_has_bounded_owner_and_no_paid_audio_path() {
+    for bytes in [
+        &b""[..],
+        b"\0",
+        b"\0\x04abc",
+        b"\0\x01\xffRIFF1234WAVE",
+        b"\0\x01a<svg/>",
+    ] {
+        assert!(capture_parts(bytes).is_err());
+    }
+    let (account, kind, data) = capture_parts(b"\0\x03a@xRIFFabcdWAVE").unwrap();
+    assert_eq!(account, "a@x");
+    assert_eq!(kind, Kind::Audio);
+    assert_eq!(data, b"RIFFabcdWAVE");
+    assert_eq!(
+        capture_parts(b"\0\x01a\xff\xd8\xff").unwrap().1,
+        Kind::Image
+    );
+    // The store still checks the complete file after the envelope is parsed.
+    assert!(request(Kind::Audio).validate().is_err());
+}
+
+#[test]
+fn local_speech_input_is_bounded() {
+    assert!(validate_speech(&"音".repeat(1000), "", 1.).is_ok());
+    assert!(validate_speech(&"音".repeat(1001), "", 1.).is_err());
+    assert!(validate_speech("hello", "name\0other", 1.).is_err());
+    assert!(validate_speech("hello", "", f64::NAN).is_err());
+    assert!(validate_speech("hello", "", 2.1).is_err());
+    assert!(validate_speech(" ", "", 1.).is_err());
+}
 use std::fs;
 use std::io::Cursor;
 use std::net::IpAddr;
@@ -60,6 +93,7 @@ fn request(kind: Kind) -> MediaRequest {
         group: 15,
         kind,
         model: "test-model".into(),
+        audio_options: None,
         prompt: "local fixture prompt".into(),
         size: Some("1024x1024".into()),
         resolution: None,
@@ -910,6 +944,133 @@ async fn submits_use_only_fixed_group_routes_and_send_once() {
             .contains("authorization: bearer fixture-device-key"));
         assert!(request.body.get("api_key").is_none());
     }
+}
+
+#[tokio::test]
+async fn audio_contracts_bind_group_and_keep_accepted_timeout() {
+    let speech = json!({"group":15,"kind":"audio","model":"muse-tts","prompt":"sample",
+        "audioOptions":{"voice":"fable","format":"wav"},"references":[]});
+    let music = json!({"group":15,"kind":"music","model":"suno-v6-mini","prompt":"test",
+        "audioOptions":{"instrumental":true},"references":[]});
+    for body in [&speech, &music] {
+        for (key, bad) in [
+            ("group", json!(35)),
+            ("references", json!(["a".repeat(64)])),
+            ("duration", json!(6)),
+            ("audioOptions", json!({"voice":"unknown"})),
+            ("model", json!("suno-cover-audio")),
+            ("prompt", json!("a".repeat(3001))),
+        ] {
+            let mut invalid = body.clone();
+            invalid[key] = bad;
+            assert!(serde_json::from_value::<MediaRequest>(invalid)
+                .unwrap()
+                .validate()
+                .is_err());
+        }
+    }
+    let receipt = json!({"object":"audio.task","id":"server_1","type":"speech","status":"queued"});
+    let music_receipt =
+        json!({"object":"audio.task","id":"music_1","type":"music","status":"running"});
+    assert_eq!(
+        transport::audio_id(&receipt, Kind::Music),
+        Err("media_protocol")
+    );
+    assert_eq!(
+        transport::audio_id(&json!({"id":"music_1"}), Kind::Music),
+        Err("media_protocol")
+    );
+    let (gateway, worker) = server(
+        vec![
+            Reply::Http(504, receipt.to_string()),
+            Reply::Http(200, music_receipt.to_string()),
+            Reply::Http(200, receipt.to_string()),
+            Reply::Http(200, music_receipt.to_string()),
+        ],
+        Duration::from_secs(5),
+    )
+    .await;
+    for (value, id) in [(speech, "server_1"), (music, "music_1")] {
+        let r: MediaRequest = serde_json::from_value(value).unwrap();
+        r.validate().unwrap();
+        assert_eq!(
+            gateway
+                .submit("fixture", 15, r.kind, false, &r.payload(vec![]))
+                .await
+                .unwrap(),
+            id
+        );
+    }
+    gateway
+        .poll("fixture", Kind::Audio, "server_1")
+        .await
+        .unwrap();
+    gateway
+        .poll("fixture", Kind::Music, "music_1")
+        .await
+        .unwrap();
+    let requests = worker.await.unwrap();
+    assert_eq!(requests.len(), 4);
+    assert!(requests[0]
+        .head
+        .starts_with("POST /v1/vand/groups/15/audio/speech "));
+    assert!(requests[1]
+        .head
+        .starts_with("POST /v1/vand/groups/15/music "));
+    let keys: Vec<_> = requests
+        .iter()
+        .take(2)
+        .map(|r| {
+            let head = r.head.to_ascii_lowercase();
+            let key = head
+                .lines()
+                .find_map(|line| line.strip_prefix("idempotency-key: "))
+                .unwrap();
+            uuid::Uuid::parse_str(key).unwrap()
+        })
+        .collect();
+    assert_ne!(keys[0], keys[1]);
+    assert!(requests[2]
+        .head
+        .starts_with("GET /v1/audio/tasks/server_1 "));
+    assert!(requests[3].head.starts_with("GET /v1/music/music_1 "));
+    assert_eq!(
+        requests[0].body,
+        json!({"model":"muse-tts","input":"sample","voice":"fable","response_format":"wav","async":true})
+    );
+    assert_eq!(
+        requests[1].body,
+        json!({"model":"suno-v6-mini","prompt":"test","instrumental":true,"async":true})
+    );
+}
+
+#[test]
+fn audio_results_require_ordered_safe_tracks_from_the_same_task() {
+    let a = "https://cdn.example/a.mp3";
+    let b = "https://cdn.example/b.wav";
+    let mut data = json!({"object":"audio.task","type":"music","id":"job1","data":[
+        {"kind":"audio","url":a},{"kind":"text","text":"ignored"},{"kind":"audio","url":b}]});
+    assert_eq!(
+        transport::audio_urls(&data, Kind::Music, "job1").unwrap(),
+        vec![a, b]
+    );
+    assert!(transport::audio_urls(&data, Kind::Audio, "job1").is_err());
+    assert!(transport::audio_urls(&data, Kind::Music, "other").is_err());
+    data["data"][2]["url"] = json!("http://localhost/invalid");
+    assert!(transport::audio_urls(&data, Kind::Music, "job1").is_err());
+    data["data"] = json!(vec![json!({"kind":"audio","url":a}); 5]);
+    assert!(transport::audio_urls(&data, Kind::Music, "job1").is_err());
+    data["data"] = json!([]);
+    assert!(transport::audio_urls(&data, Kind::Music, "job1").is_err());
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "Requires an installed Windows voice"]
+fn offline_voice_generates_playable_pcm() {
+    assert!(!speech::voices().unwrap().is_empty());
+    let bytes = speech::render("Test", "", 1.0).unwrap();
+    assert_eq!(store::inspect(&bytes), Ok(("audio/wav", Kind::Audio)));
 }
 
 #[tokio::test]

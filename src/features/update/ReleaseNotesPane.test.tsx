@@ -8,10 +8,10 @@ import { useReleaseNotesTabStore } from "./notes-tab";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-it("adds the canvas release ahead of the retained history", () => {
-  expect(CHANGELOG_DATA[0]).toMatchObject({ version: "1.2.0", date: "2026-12-26" });
+it("adds the storyboard and audio release ahead of the retained history", () => {
+  expect(CHANGELOG_DATA[0]).toMatchObject({ version: "1.3.0", date: "2026-12-26" });
   expect(CHANGELOG_DATA.map((entry) => entry.version)).toEqual([
-    "1.2.0", "1.1.0", "1.0.0", "0.9.0", "0.8.0", "0.7.0", "0.6.0", "0.5.0", "0.4.0", "0.3.0", "0.2.0",
+    "1.3.0", "1.2.0", "1.1.0", "1.0.0", "0.9.0", "0.8.0", "0.7.0", "0.6.0", "0.5.0", "0.4.0", "0.3.0", "0.2.0",
   ]);
 });
 
@@ -34,10 +34,10 @@ describe("ReleaseNotesPane", () => {
   });
 
   it.each([
-    ["zh", ["zh-CN", "en"], "创作画布"],
-    ["en", ["en", "zh-CN"], "Creative canvas"],
-    ["ko", ["ko", "en", "zh-CN"], "창작 캔버스"],
-  ] as const)("shows the v1.2.0 notes in %s", async (language, languages, localizedReview) => {
+    ["zh", ["zh-CN", "en"], "从分镜到配音"],
+    ["en", ["en", "zh-CN"], "Storyboards and sound"],
+    ["ko", ["ko", "en", "zh-CN"], "스토리보드와 사운드"],
+  ] as const)("shows the v1.3.0 notes in %s", async (language, languages, localizedReview) => {
     await i18n.changeLanguage(language);
     await act(async () => root!.render(<ReleaseNotesPane />));
 
@@ -46,7 +46,7 @@ describe("ReleaseNotesPane", () => {
     expect(notes[0].textContent).toContain(localizedReview);
     expect(notes[0].textContent).toContain("macOS");
     expect(notes[0].textContent).toContain("SHA-256");
-    expect(container.querySelector("h1")?.textContent).toBe("V& Code v1.2.0");
+    expect(container.querySelector("h1")?.textContent).toBe("V& Code v1.3.0");
     expect(container.querySelectorAll("a, button")).toHaveLength(0);
   });
 
@@ -55,7 +55,7 @@ describe("ReleaseNotesPane", () => {
 
     await act(async () => root!.render(<ReleaseNotesPane />));
 
-    expect(container.querySelector("strong")?.textContent).toContain("v1.2.0");
+    expect(container.querySelector("strong")?.textContent).toContain("v1.3.0");
     expect(container.textContent).toContain(i18n.t("changelog.newVersion"));
   });
 

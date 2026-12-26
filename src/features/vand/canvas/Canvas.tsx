@@ -8,14 +8,18 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { ArrowLeft, CirclePlus, Trash2, FolderOpen, Upload, History, Undo2, Redo2, Scan,
-  Plus, Minus, Copy, Layers, RefreshCw, Bookmark, Boxes, SlidersHorizontal, Pencil, X } from "lucide-react";
+  Plus, Minus, Copy, Layers, RefreshCw, Bookmark, Boxes, SlidersHorizontal, Pencil, X, LayoutTemplate, Grid2X2 } from "lucide-react";
 import type { Profile } from "../billing";
 import { type MediaGroup, mediaGroups } from "./catalog";
 import { CreativeNode, Context, icons, Preview } from "./Nodes";
 import { Generate, Modal, RequestSummary } from "./Generate";
+import { Blueprints } from "./Blueprints.tsx";
+import { Batch } from "./Batch";
+import { AudioTools } from "./AudioTools";
 import { link, tile, duplicateSelection, newBoard, toggleFrame, mayConnect, pending, mediaError,
   type Studio, type Asset, type Tile, type TileData, type Board, type Job } from "./studio";
 import "./copy";
+import "./studio-copy";
 import "./canvas.css";
 
 const nodeTypes={creative:CreativeNode};
@@ -58,7 +62,9 @@ function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:Edito
   const {lib,error,offline}=useStore(studio.state);
   const {jobs,imported}=lib;
   const [pane,setPane]=useState<Pane>("params");
-  const [focus,setFocus]=useState(board.nodes.find(n=>n.data.kind==="image")?.id);
+  const [focus,setFocus]=useState(() => board.nodes.find(n=>["image","video","audio","music"].includes(n.data.kind))?.id);
+  const [templates,showTemplates]=useState(false);
+  const [batch,showBatch]=useState(false);
   const [preview,show]=useState<Asset>();
   const [remove,setRemove]=useState(false);
   const [warning,warn]=useState("");
@@ -85,7 +91,7 @@ function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:Edito
   },[canvas,board.id]);
   const undo=useRef<Board[]>([]),redo=useRef<Board[]>([]),clip=useRef<{board:Board;ids:string[]}>(),
     drag=useRef<Board>(),lastEdit=useRef({key:"",time:0});
-  const assets=useMemo(()=>[...new Map([...imported,...jobs.flatMap(j=>j.asset?[j.asset]:[])].map(a=>[a.id,a])).values()],[jobs,imported]);
+  const assets=useMemo(()=>[...new Map([...imported,...jobs.flatMap(j=>j.tracks?.length?j.tracks:j.asset?[j.asset]:[])].map(a=>[a.id,a])).values()],[jobs,imported]);
   const group=groups.find(g=>g.id===groupId);
   const current=()=>studio.lib().boards.find(b=>b.id===board.id)!;
   function save(b:Board){
@@ -135,8 +141,17 @@ function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:Edito
     append([tile(kind,pos,extra)]);
   }
   function attach(asset:Asset){
+    if(!asset.mime.startsWith("image/"))return;
     const pos=center(),ref=tile("asset",{x:pos.x-300,y:pos.y},{asset}),video=tile("video",pos);
     append([ref,video],[link(ref.id,video.id)]);
+  }
+  function storeFrame(asset:Asset,continueVideo:boolean){
+    const v=studio.lib();
+    studio.save({...v,imported:[asset,...v.imported.filter(a=>a.id!==asset.id)]});
+    if(!viewport.current||v.current!==board.id)return;
+    show(undefined);
+    if(continueVideo)attach(asset);
+    else add("asset",{asset});
   }
   function reference(asset:Asset,id:string){
     const node=current()?.nodes.find(n=>n.id===id);
@@ -162,7 +177,7 @@ function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:Edito
   }
   function restoreJob(job:Job){
     const {prompt,kind,references,...options}=job.request;
-    const pos=center(),n=tile(kind,pos,{...options,text:prompt});
+    const pos=center(),n=tile(kind,pos,job.local?{...job.local,engine:"local",text:prompt}:{...options,text:prompt});
     const refs=references.map(id=>assets.find(a=>a.id===id));
     if(refs.some(a=>!a)){warn("linkMissing");return}
     const list=refs.map((asset,i)=>tile("asset",{x:pos.x-320,y:pos.y+265*i},{asset}));
@@ -252,6 +267,9 @@ function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:Edito
         {action("newBoard",<CirclePlus/>,makeBoard)}
         {action("rename",<Pencil/>,()=>{fold(false);setPane("params");setFocus(undefined)})}
         {action("removeBoard",<Trash2/>,()=>setRemove(true))}
+        <button className="va-blueprints" title={t("templates")} aria-label={t("templates")} onClick={()=>showTemplates(true)}>
+          <LayoutTemplate/><span>{t("templates")}</span>
+        </button>
         <div className="va-spacer"/>
         <small className="va-saved">{t(error?"saveError":"saved")}</small>
         <button className="va-count" onClick={()=>panel("history")}><History/>{waiting||t("history")}</button>
@@ -270,7 +288,7 @@ function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:Edito
             <Background gap={19} size={1.2} color="var(--va-dot)"/>
           </ReactFlow>
           <div className="va-tools va-top">
-            {(["prompt","image","video"] as const).map(k=>{const Icon=icons[k];return <button key={k} title={t(k)} onClick={()=>add(k)}><Icon/><span>{t(k)}</span></button>})}
+            {(["prompt","image","video","audio","music"] as const).map(k=>{const Icon=icons[k];return <button key={k} aria-label={t(k)} title={t(k)} onClick={()=>add(k)}><Icon/><span>{t(k)}</span></button>})}
             {action("import",<Upload/>,()=>void importMedia())}
             <i/>
             {action(groupSelected?"ungroup":"group",<Layers/>,()=>editBoard(toggleFrame(current(),selectedIds,t("group"))),!selectedIds.length)}
@@ -297,8 +315,12 @@ function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:Edito
                     onChange={e=>change(selected.id,{text:e.target.value})}/></label>
                   {selected.data.kind==="prompt"&&<button disabled={!selected.data.text.trim()} onClick={()=>bookmark(selected.data.text)}>{t("savePrompt")}</button>}
                 </>:selected.data.asset?<><Preview asset={selected.data.asset}/><button onClick={()=>download(selected.data.asset!)}>{t("export")}</button></>:
+                selected.data.kind==="audio"||selected.data.kind==="music"?
+                <AudioTools node={selected} board={board} jobs={jobs} groups={groups} status={status} reload={reload} change={patch=>change(selected.id,patch)}
+                  disconnect={id=>erase([],[id])}/>:
                 <>{showStatus}<Generate key={selected.id} node={selected} board={board} groups={groups} assets={assets} jobs={jobs} groupId={groupId} setGroup={setGroup}
-                  change={patch=>change(selected.id,patch)} bookmark={bookmark} disconnect={id=>erase([],[id])} importReference={()=>void importMedia(selected.id)}/></>}
+                  change={patch=>change(selected.id,patch)} bookmark={bookmark} disconnect={id=>erase([],[id])} importReference={()=>void importMedia(selected.id)}/>
+                  <button disabled={error||!!status} onClick={()=>showBatch(true)}><Grid2X2/>{t("batchOpen")}</button></>}
               {selected&&<button onClick={()=>erase([selected.id],[])}><Trash2/>{t("remove")}</button>}
             </>}
             {pane==="history"&&<>
@@ -308,7 +330,7 @@ function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:Edito
                 <p className={["failed","expired","uncertain"].includes(j.status)?"va-error":""}>{t(offline.includes(j.id)?"reconnect":j.status==="failed"?j.error||j.status:j.status)}</p>
                 {j.taskId&&<small>{j.taskId}</small>}
                 <RequestSummary request={j.request} cost={j.cost} assets={assets}/>
-                {j.asset&&<Preview asset={j.asset}/>}
+                {j.tracks?.length?j.tracks.map((a,i)=><Preview key={i} asset={a}/>):j.asset&&<Preview asset={j.asset}/>}
                 {offline.includes(j.id)&&<button onClick={()=>void studio.poll(j)}>{t("retry")}</button>}
                 <button onClick={()=>restoreJob(j)}>{t("restore")}</button>
               </div>)}
@@ -337,8 +359,8 @@ function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:Edito
                 <button key={k} aria-pressed={k===category} onClick={()=>setCategory(k)}>{t(k)}</button>)}</div>
               {group&&!group.models.some(m=>m.kind===category)&&<small>{t("empty")}</small>}
               {group?.models.filter(m=>m.kind===category).map(m=><div className="va-row" key={m.id}><b>{m.id}</b>
-                {m.canGenerate!==false&&(m.kind==="image"||m.kind==="video")?
-                  <button onClick={()=>add(m.kind==="image"?"image":"video",{model:m.id,group:group.id})}>{t("add")}</button>:<small>{t("catalogOnly")}</small>}</div>)}
+                {m.canGenerate===true?
+                  <button onClick={()=>add(m.kind,{model:m.id,group:group.id})}>{t("add")}</button>:<small>{t("catalogOnly")}</small>}</div>)}
               <button onClick={reload}><RefreshCw/>{t("refresh")}</button>
             </>}
           </div>
@@ -347,8 +369,14 @@ function Editor({studio,board,groups,groupId,setGroup,close,reload,status}:Edito
           const Icon=panes[k];return <button key={k} title={t(k)} aria-pressed={!folded&&pane===k} onClick={()=>panel(k)}><Icon/><span>{t(k)}</span></button>;
         })}</nav>
       </div>
+      {templates&&<Blueprints close={()=>showTemplates(false)} onCreate={b=>{
+        const v=studio.lib();
+        studio.save({...v,current:b.id,boards:[b,...v.boards]});
+      }}/>}
+      {batch&&selected&&<Batch board={board} node={selected} groups={groups} groupId={groupId}
+        assets={assets} close={()=>showBatch(false)}/>}
       {preview&&<Modal title={t("preview")} close={()=>show(undefined)}>
-        <div className="va-large"><Preview large asset={preview}/></div>
+        <div className="va-large"><Preview large asset={preview} onFrame={storeFrame}/></div>
         <button onClick={()=>download(preview)}>{t("export")}</button>
       </Modal>}
       {remove&&<Modal title={t("removeBoard")} close={()=>setRemove(false)}><p>{t("confirmDelete")}</p>

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { capturePacket } from "./capture";
+import { tile } from "./studio";
 import { createStudio, duplicateSelection, inputs, mayConnect, newBoard, toggleFrame, type Request } from "./studio";
 
 vi.mock("@tauri-apps/api/core",()=>({invoke:vi.fn()}));
@@ -11,6 +13,44 @@ beforeEach(()=>{localStorage.clear();native.mockReset()});
 afterEach(()=>{vi.restoreAllMocks()});
 
 describe("creative boards",()=>{
+  it("persists local speech without creating a chargeable job or polling on reload",async()=>{
+    const s=createStudio("a@local","A"), b=s.lib().boards[0];
+    const clip=tile("audio",{x:0,y:0});
+    b.nodes.push(clip);
+    expect(mayConnect(b,b.nodes[1].id,clip.id)).toBe(false);
+    expect(mayConnect(b,b.nodes[0].id,clip.id)).toBe(true);
+    const work=vi.fn(async()=>({mime:"audio/wav",id:"voice",bytes:2048}));
+    const make=()=>s.renderLocal(b.id,clip.id,"audio","sample","voice",{rate:1},work);
+    await Promise.all([make(),make()]);
+    expect(work).toHaveBeenCalledTimes(1);
+    const restored=createStudio("a@local","A");
+    restored.tick();
+    expect(restored.lib().jobs[0]).toMatchObject({status:"completed",asset:{id:"voice"},local:{rate:1}});
+    expect(native).not.toHaveBeenCalled();
+  });
+  it("keeps all cloud tracks across restarts without repeating the music POST",async()=>{
+    const s=createStudio("a@local","A"), b=s.lib().boards[0];
+    const music=tile("music",{x:1,y:2});
+    b.nodes.push(music);
+    const r:Request={kind:"music",prompt:"mock",group:15,model:"suno-v6",audioOptions:{instrumental:true},references:[]};
+    expect(await s.submit(b.id,music.id,{...r,group:12},"")).toBe(false);
+    const tracks=["one","two"].map(id=>({id,bytes:100,mime:"audio/mpeg"}));
+    native.mockResolvedValueOnce({taskId:"job_1"}).mockResolvedValueOnce({status:"completed",asset:tracks[0],tracks});
+    await s.submit(b.id,music.id,r,"fee");
+    const resume=createStudio("a@local","A");
+    await resume.poll(resume.lib().jobs[0]);
+    const done=createStudio("a@local","A");
+    done.tick();
+    expect(done.lib().jobs[0].tracks).toEqual(tracks);
+    expect(native.mock.calls.map(c=>c[0])).toEqual(["vand_media_submit","vand_media_poll"]);
+  });
+  it("frames local binary captures using the UTF-8 byte count",()=>{
+    const packet=capturePacket("文@x",new Uint8Array([12,56]));
+    expect([...packet.slice(0,2)]).toEqual([0,5]);
+    expect([...packet.slice(7)]).toEqual([12,56]);
+    expect(()=>capturePacket("",new Uint8Array([1]))).toThrow();
+    expect(()=>capturePacket("a@x",new Uint8Array(20*1024*1024+1))).toThrow();
+  });
   it("supports prompt → image → video and refuses missing references, duplicates and loops",()=>{
     const b=newBoard("A"),[text,image,video]=b.nodes;
     text.data.text=" ocean ";image.data.text="blue";

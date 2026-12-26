@@ -1,0 +1,131 @@
+.pattern-editor {
+  --pattern-paper: var(--va-paper, var(--color-background-primary-default, Canvas));
+  --pattern-field: var(--va-field, var(--color-background-secondary-default, ButtonFace));
+  --pattern-ink: var(--va-ink, var(--color-text-primary, CanvasText));
+  --pattern-sub: var(--va-sub, var(--color-text-secondary, GrayText));
+  --pattern-line: var(--va-line, var(--color-border-button-default, ButtonBorder));
+  --pattern-link: var(--va-link, var(--color-border-focus-ring, Highlight));
+  --pattern-selected: var(--va-soft, var(--color-button-ghost-background, ButtonFace));
+  --pattern-error: var(--va-error, var(--color-text-error-primary, CanvasText));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  color: var(--pattern-ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.dark .pattern-editor { color-scheme: dark; }
+.pattern-editor *, .pattern-editor *::before, .pattern-editor *::after { box-sizing: border-box; }
+.pattern-editor :is(button, input, select) {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--pattern-ink);
+  font: inherit;
+}
+.pattern-editor :is(input, select) {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--pattern-line);
+  border-radius: 7px;
+  background: var(--pattern-paper);
+}
+.pattern-editor button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 1px solid var(--pattern-line);
+  border-radius: 7px;
+  background: var(--pattern-paper);
+  cursor: pointer;
+  white-space: normal;
+  line-height: 1.4;
+}
+.pattern-editor button:enabled:hover { background: var(--pattern-field); }
+.pattern-editor button:disabled { opacity: 0.45; cursor: default; }
+.pattern-editor button[aria-pressed="true"], .pattern-editor .pattern-create {
+  color: var(--pattern-link);
+  background: var(--pattern-selected);
+  border-color: var(--pattern-link);
+}
+.pattern-editor :is(button, input, select):focus-visible {
+  outline: 2px solid var(--pattern-link);
+  outline-offset: 2px;
+}
+.pattern-editor :is(label, .pattern-inspector) { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pattern-editor label, .pattern-editor small, .pattern-editor p { color: var(--pattern-sub); font-size: 12px; }
+.pattern-editor p { margin: 0; }
+.pattern-editor input[type="range"] {
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  accent-color: var(--pattern-link);
+  cursor: pointer;
+}
+.pattern-heading, .pattern-bar, .pattern-preview { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pattern-heading { justify-content: space-between; }
+.pattern-heading > strong { font-size: 13px; }
+.pattern-settings, .pattern-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.pattern-actions button { font-size: 12px; }
+.pattern-bar select { flex: 1; }
+.pattern-bar button, .pattern-heading > button { flex: none; }
+.pattern-halves { display: flex; gap: 6px; }
+.pattern-halves button { flex: 1; }
+.pattern-sequences { display: grid; gap: 14px; min-width: 0; }
+.pattern-grid { min-width: 0; }
+.pattern-editor [hidden] { display: none !important; }
+.pattern-grid-row { display: grid; grid-template-columns: 52px repeat(8, minmax(0, 1fr)); gap: 3px; margin-bottom: 4px; }
+.pattern-numbers { text-align: center; font-size: 10px; color: var(--pattern-sub); }
+.pattern-editor .pattern-cell {
+  min-height: 28px;
+  padding: 0;
+  border-radius: 4px;
+  font-size: 10px;
+  background: var(--pattern-field);
+}
+.pattern-editor .pattern-cell[data-beat="true"] { border-left: 2px solid var(--pattern-link); }
+.pattern-editor .pattern-cell[aria-current="step"] { outline: 1px solid var(--pattern-ink); outline-offset: 1px; }
+.pattern-editor .pattern-cell[aria-pressed="true"] { background: var(--pattern-selected); }
+.pattern-editor .pattern-track { padding: 3px 2px; min-height: 28px; font-size: 11px; overflow: hidden; }
+.pattern-grid-row[data-muted="true"] .pattern-cell { opacity: 0.45; }
+.pattern-inspector { border-top: 1px solid var(--pattern-line); padding-top: 12px; }
+.pattern-preview { flex-wrap: wrap; }
+.pattern-preview > small { margin-left: auto; font-variant-numeric: tabular-nums; }
+.pattern-preview progress { flex-basis: 100%; width: 100%; height: 6px; accent-color: var(--pattern-link); }
+.pattern-status { color: var(--pattern-link); font-size: 12px; }
+.pattern-editor .pattern-error { color: var(--pattern-error); }
+.pattern-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(860px, calc(100vw - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 36px);
+  margin: auto;
+  padding: 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--pattern-ink);
+  background: var(--pattern-paper);
+  border: 1px solid var(--pattern-line);
+  border-radius: 14px;
+  font: inherit;
+}
+.pattern-dialog::backdrop { background: var(--color-overlay-backdrop, transparent); }
+.pattern-dialog > * { flex-shrink: 0; }
+.pattern-expanded .pattern-halves { display: none; }
+.pattern-expanded .pattern-sequences { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pattern-expanded .pattern-settings { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pattern-expanded .pattern-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 600px) {
+  .pattern-dialog { padding: 12px; }
+  .pattern-expanded .pattern-sequences { grid-template-columns: minmax(0, 1fr); }
+  .pattern-expanded :is(.pattern-settings, .pattern-actions) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

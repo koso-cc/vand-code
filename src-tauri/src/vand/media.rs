@@ -1,6 +1,7 @@
 //! Native Canvas media. Only opaque task/asset IDs and validated media bytes cross IPC.
 //! Device keys and gateway responses stay native. Prompts are never persisted or logged.
 
+mod speech;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,7 @@ use tokio::sync::Semaphore;
 type Result<T> = std::result::Result<T, &'static str>;
 const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 const MAX_VIDEO_BYTES: usize = 64 * 1024 * 1024;
+const MAX_AUDIO_BYTES: usize = 20 * 1024 * 1024;
 const MAX_REFERENCES: usize = 4;
 const MAX_PROMPT_BYTES: usize = 32 * 1024;
 // Bound concurrent buffering, decoding, IPC reads and uploads across all accounts.
@@ -27,6 +29,8 @@ static OPERATIONS: Semaphore = Semaphore::const_new(2);
 pub(crate) enum Kind {
     Image,
     Video,
+    Audio,
+    Music,
 }
 
 impl Kind {
@@ -34,6 +38,8 @@ impl Kind {
         match self {
             Self::Image => "image",
             Self::Video => "video",
+            Self::Audio => "audio",
+            Self::Music => "music",
         }
     }
 
@@ -41,8 +47,17 @@ impl Kind {
         match self {
             Self::Image => MAX_IMAGE_BYTES,
             Self::Video => MAX_VIDEO_BYTES,
+            Self::Audio | Self::Music => MAX_AUDIO_BYTES,
         }
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioOptions {
+    voice: Option<String>,
+    format: Option<String>,
+    instrumental: Option<bool>,
 }
 
 // Deliberately has no Debug implementation, to keep prompts out of diagnostics.
@@ -58,6 +73,7 @@ pub(crate) struct MediaRequest {
     duration: Option<u32>,
     aspect_ratio: Option<String>,
     references: Vec<String>,
+    audio_options: Option<AudioOptions>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -89,6 +105,8 @@ pub(crate) struct PollResult {
     status: Status,
     #[serde(skip_serializing_if = "Option::is_none")]
     asset: Option<Asset>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tracks: Vec<Asset>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<&'static str>,
 }
@@ -98,6 +116,7 @@ impl PollResult {
         Self {
             status: Status::Completed,
             asset: Some(asset),
+            tracks: Vec::new(),
             error: None,
         }
     }
@@ -111,6 +130,7 @@ impl PollResult {
         Self {
             status,
             asset: None,
+            tracks: Vec::new(),
             error,
         }
     }
@@ -147,6 +167,56 @@ impl MediaRequest {
         {
             return Err("media_invalid_request");
         }
+        if matches!(self.kind, Kind::Audio | Kind::Music) {
+            let options = self.audio_options.as_ref().ok_or("media_invalid_request")?;
+            let allowed = match self.kind {
+                Kind::Audio => {
+                    self.model == "muse-tts"
+                        && self.prompt.chars().count() <= 1000
+                        && matches!(
+                            options.voice.as_deref(),
+                            Some(
+                                "alloy"
+                                    | "aria"
+                                    | "coral"
+                                    | "nova"
+                                    | "shimmer"
+                                    | "sage"
+                                    | "echo"
+                                    | "helio"
+                                    | "onyx"
+                                    | "fable"
+                            )
+                        )
+                        && matches!(options.format.as_deref(), Some("mp3" | "wav"))
+                        && options.instrumental.is_none()
+                }
+                Kind::Music => {
+                    matches!(
+                        self.model.as_str(),
+                        "suno-v6" | "suno-v6-mini" | "suno-v6-wild"
+                    ) && self.prompt.chars().count() <= 3000
+                        && options.instrumental.is_some()
+                        && options.voice.is_none()
+                        && options.format.is_none()
+                }
+                _ => false,
+            };
+            if !allowed
+                || self.group != 15
+                || !self.references.is_empty()
+                || self.size.is_some()
+                || self.resolution.is_some()
+                || self.aspect_ratio.is_some()
+                || self.duration.is_some()
+            {
+                return Err("media_invalid_request");
+            }
+            return Ok(());
+        }
+        if self.audio_options.is_some() {
+            return Err("media_invalid_request");
+        }
         for value in [&self.size, &self.resolution, &self.aspect_ratio]
             .into_iter()
             .flatten()
@@ -171,6 +241,12 @@ impl MediaRequest {
     }
 
     fn payload(&self, references: Vec<String>) -> Value {
+        if let Some(options) = &self.audio_options {
+            if self.kind == Kind::Audio {
+                return json!({"model":self.model,"input":self.prompt,"voice":options.voice,"response_format":options.format,"async":true});
+            }
+            return json!({"model":self.model,"prompt":self.prompt,"instrumental":options.instrumental,"async":true});
+        }
         let mut body = json!({"model": self.model, "prompt": self.prompt});
         if self.kind == Kind::Image {
             body["n"] = json!(1);
@@ -262,12 +338,21 @@ pub(crate) async fn vand_media_poll(
     if !valid_task_id(&task_id) {
         return Err("media_invalid_task_id");
     }
-    let key = authorize(&email, None)?;
+    let audio = matches!(kind, Kind::Audio | Kind::Music);
+    let key = authorize(&email, audio.then_some(15))?;
     account_result(&email, async {
         let store = store::MediaStore::for_account(&email)?;
         let cached_store = store.clone();
         let cached_id = task_id.clone();
-        if let Some(asset) = blocking(move || cached_store.completed(kind, &cached_id)).await? {
+        if audio {
+            if let Some(tracks) =
+                blocking(move || cached_store.completed_audio(kind, &cached_id)).await?
+            {
+                return audio_result(tracks);
+            }
+        } else if let Some(asset) =
+            blocking(move || cached_store.completed(kind, &cached_id)).await?
+        {
             return Ok(PollResult::completed(asset));
         }
         let gateway = transport::Gateway::new()?;
@@ -281,11 +366,111 @@ pub(crate) async fn vand_media_poll(
         let bytes = match kind {
             Kind::Image => transport::download_image(transport::image_url(&body)?).await?,
             Kind::Video => gateway.video_content(&key, &task_id).await?,
+            Kind::Audio | Kind::Music => {
+                let mut tracks = Vec::new();
+                let mut total = 0;
+                for url in transport::audio_urls(&body, kind, &task_id)? {
+                    let bytes = transport::download_asset(url, MAX_AUDIO_BYTES).await?;
+                    total += bytes.len();
+                    if total > MAX_VIDEO_BYTES {
+                        return Err("media_too_large");
+                    }
+                    tracks.push(bytes);
+                }
+                return audio_result(
+                    blocking(move || store.save_audio(kind, &task_id, &tracks)).await?,
+                );
+            }
         };
         let asset = blocking(move || store.save_completed(kind, &task_id, &bytes)).await?;
         Ok(PollResult::completed(asset))
     })
     .await
+}
+
+fn audio_result(tracks: Vec<Asset>) -> Result<PollResult> {
+    let mut result = PollResult::completed(tracks.first().ok_or("media_protocol")?.clone());
+    result.tracks = tracks;
+    Ok(result)
+}
+
+// Only invoked from local audio tools. Never route local speech through a paid gateway.
+#[tauri::command]
+pub(crate) async fn vand_media_voices(email: String) -> Result<Vec<speech::Voice>> {
+    authorize(&email, None)?;
+    account_result(&email, blocking(speech::voices)).await
+}
+
+fn validate_speech(text: &str, voice: &str, rate: f64) -> Result<()> {
+    if text.trim().is_empty()
+        || text.chars().count() > 1000
+        || text.contains('\0')
+        || voice.len() > 1024
+        || voice.chars().any(char::is_control)
+        || !(0.5..=2.).contains(&rate)
+    {
+        return Err("media_invalid_request");
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn vand_media_speech(
+    email: String,
+    text: String,
+    voice: String,
+    rate: f64,
+) -> Result<Asset> {
+    let _permit = OPERATIONS.try_acquire().map_err(|_| "media_busy")?;
+    validate_speech(&text, &voice, rate)?;
+    authorize(&email, None)?;
+    let store = store::MediaStore::for_account(&email)?;
+    account_result(
+        &email,
+        blocking(move || {
+            let bytes = speech::render(&text, &voice, rate)?;
+            store.save(&bytes, Some(Kind::Audio))
+        }),
+    )
+    .await
+}
+
+// Binary IPC avoids serialising every PCM sample as a JSON number. A two-byte
+// big-endian length prefixes the UTF-8 account name. No path or MIME is trusted.
+fn capture_parts(packet: &[u8]) -> Result<(&str, Kind, &[u8])> {
+    let [hi, lo, rest @ ..] = packet else {
+        return Err("media_invalid_request");
+    };
+    let len = u16::from_be_bytes([*hi, *lo]) as usize;
+    if !(1..=320).contains(&len) || rest.len() <= len {
+        return Err("media_invalid_request");
+    }
+    let (owner, data) = rest.split_at(len);
+    let email = std::str::from_utf8(owner).map_err(|_| "media_invalid_request")?;
+    let kind = if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WAVE") {
+        Kind::Audio
+    } else if data.starts_with(&[0xff, 0xd8, 0xff]) {
+        Kind::Image
+    } else {
+        return Err("media_invalid_format");
+    };
+    if data.len() > kind.byte_limit() {
+        return Err("media_too_large");
+    }
+    Ok((email, kind, data))
+}
+
+#[tauri::command]
+pub(crate) async fn vand_media_capture(request: tauri::ipc::Request<'_>) -> Result<Asset> {
+    let _permit = OPERATIONS.try_acquire().map_err(|_| "media_busy")?;
+    let tauri::ipc::InvokeBody::Raw(packet) = request.body() else {
+        return Err("media_invalid_request");
+    };
+    let (email, kind, data) = capture_parts(packet)?;
+    authorize(email, None)?;
+    let store = store::MediaStore::for_account(email)?;
+    let bytes = data.to_vec();
+    account_result(email, blocking(move || store.save(&bytes, Some(kind)))).await
 }
 
 #[tauri::command]
@@ -298,7 +483,10 @@ pub(crate) async fn vand_media_import<R: tauri::Runtime>(
     let selected = blocking(move || {
         app.dialog()
             .file()
-            .add_filter("Images and videos", &["png", "jpg", "jpeg", "webp", "mp4"])
+            .add_filter(
+                "Media",
+                &["png", "jpg", "jpeg", "webp", "mp4", "mp3", "wav"],
+            )
             .blocking_pick_file()
             .map(|file| file.into_path().map_err(|_| "media_invalid_path"))
             .transpose()

@@ -43,20 +43,33 @@ impl Gateway {
             (Kind::Image, false) => "images/generations/async",
             (Kind::Image, true) => "images/edits/async",
             (Kind::Video, _) => "videos",
+            (Kind::Audio, false) => "audio/speech",
+            (Kind::Music, false) => "music",
+            _ => return Err("media_invalid_request"),
         };
-        let response = self
+        let request = self
             .client
             .post(format!("{}/vand/groups/{group}/{suffix}", self.base))
             .bearer_auth(key)
-            .json(payload)
-            .send()
-            .await
-            .map_err(|_| "media_submit_uncertain")?;
+            .json(payload);
+        let audio = matches!(kind, Kind::Audio | Kind::Music);
+        let request = if audio {
+            request.header("Idempotency-Key", uuid::Uuid::new_v4().to_string())
+        } else {
+            request
+        };
+        let response = request.send().await.map_err(|_| "media_submit_uncertain")?;
         let status = response.status();
         let bytes = bounded_body(response, MAX_JSON_BYTES)
             .await
             .map_err(|_| "media_submit_uncertain")?;
         let body = serde_json::from_slice::<Value>(&bytes);
+        if audio && (status.is_success() || status == StatusCode::GATEWAY_TIMEOUT) {
+            let snapshot = body.map_err(|_| "media_submit_uncertain")?;
+            return audio_id(&snapshot, kind)
+                .map(str::to_owned)
+                .map_err(|_| "media_submit_uncertain");
+        }
         if !status.is_success() {
             // Providers can attach acceptance or unknown-outcome evidence to an
             // HTTP rejection. Preserve the signal without returning its text.
@@ -83,6 +96,8 @@ impl Gateway {
         let resource = match kind {
             Kind::Image => "images/tasks",
             Kind::Video => "videos",
+            Kind::Audio => "audio/tasks",
+            Kind::Music => "music",
         };
         let response = self
             .client
@@ -98,6 +113,9 @@ impl Gateway {
         require_success(response.status())?;
         let bytes = bounded_body(response, MAX_JSON_BYTES).await?;
         let body = serde_json::from_slice(&bytes).map_err(|_| "media_protocol")?;
+        if matches!(kind, Kind::Audio | Kind::Music) && audio_id(&body, kind)? != id {
+            return Err("media_protocol");
+        }
         Ok(Some(body))
     }
 
@@ -150,6 +168,49 @@ pub(super) fn task_status(body: &Value) -> Result<Status> {
         Some("expired") => Ok(Status::Expired),
         _ => Err("media_protocol"),
     }
+}
+
+pub(super) fn audio_id(body: &Value, kind: Kind) -> Result<&str> {
+    let body = task_body(body);
+    let expected = match kind {
+        Kind::Audio => "speech",
+        Kind::Music => "music",
+        _ => return Err("media_protocol"),
+    };
+    let id = submitted_id(body).map_err(|_| "media_protocol")?;
+    if body["object"] != "audio.task" || body["type"] != expected || body["id"] != id {
+        return Err("media_protocol");
+    }
+    task_status(body)?;
+    Ok(id)
+}
+
+pub(super) fn audio_urls<'a>(body: &'a Value, kind: Kind, id: &str) -> Result<Vec<&'a str>> {
+    let body = task_body(body);
+    let (expected, limit) = match kind {
+        Kind::Audio => ("speech", 1),
+        Kind::Music => ("music", 4),
+        _ => return Err("media_protocol"),
+    };
+    if body["object"] != "audio.task" || body["type"] != expected || body["id"] != id {
+        return Err("media_protocol");
+    }
+    let mut urls = Vec::new();
+    for item in body["data"].as_array().ok_or("media_protocol")? {
+        if item["kind"] == "text" {
+            continue;
+        }
+        if item["kind"] != "audio" || urls.len() >= limit {
+            return Err("media_protocol");
+        }
+        let url = item["url"].as_str().ok_or("media_protocol")?;
+        storage_url(url)?;
+        urls.push(url);
+    }
+    if urls.is_empty() {
+        return Err("media_protocol");
+    }
+    Ok(urls)
 }
 
 pub(super) fn image_url(body: &Value) -> Result<&str> {
@@ -264,6 +325,10 @@ pub(super) fn public_ip(ip: IpAddr) -> bool {
 }
 
 pub(super) async fn download_image(raw: &str) -> Result<Vec<u8>> {
+    download_asset(raw, MAX_IMAGE_BYTES).await
+}
+
+pub(super) async fn download_asset(raw: &str, limit: usize) -> Result<Vec<u8>> {
     let url = storage_url(raw)?;
     let host = url.host_str().ok_or("media_unsafe_download")?;
     let addresses: Vec<_> = tokio::time::timeout(
@@ -288,5 +353,5 @@ pub(super) async fn download_image(raw: &str) -> Result<Vec<u8>> {
         .map_err(|_| "media_download")?;
     let response = client.get(url).send().await.map_err(|_| "media_download")?;
     require_success(response.status())?;
-    bounded_body(response, MAX_IMAGE_BYTES).await
+    bounded_body(response, limit).await
 }

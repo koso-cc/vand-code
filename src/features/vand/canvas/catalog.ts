@@ -133,7 +133,12 @@ export function mediaGroups(plaza: unknown, profile: Profile): MediaGroup[] {
     if (!group || !raw || !Array.isArray(raw.models)) continue;
     const models = new Map<string, MediaModel>();
     for (const model of group.models) {
-      const known = mediaCapabilities(model.name);
+      // Only these exact IDs have a matching fixed-group endpoint and per-request settlement.
+      const sound = model.name === "muse-tts" ? "audio" as const :
+        ["suno-v6","suno-v6-mini","suno-v6-wild"].includes(model.name) ? "music" as const : undefined;
+      const known = sound && id===15 && model.platform==="openai" && model.pricing?.billing_mode==="per_request"
+        ? {kind:sound, sizes:[], durations:[], resolutions:[], aspectRatios:[], minRefs:0, maxRefs:0,canGenerate:true}
+        : mediaCapabilities(model.name);
       const kind = known?.kind ?? catalogKind(model.name, model.pricing?.billing_mode ?? "", (model.pricing?.image_output_price ?? 0) > 0);
       if (!kind || model.name.length > 200 || !/^[a-z\d_.:/-]+$/i.test(model.name)) continue;
       const existing = models.get(model.name);
@@ -188,44 +193,54 @@ function selectedPrice(tiers: PriceTier[], labels: (string | undefined)[]) {
   return matches.length === 1 ? amount(matches[0].price) : undefined;
 }
 
-/** An estimate describes one output. All amounts remain subject to actual settlement. */
-export function estimate(model: MediaModel, params: Params, lang: "zh" | "en"): string {
+/** Numeric estimate in CNY for one output. Undefined means the price cannot be established. */
+export function estimateAmount(model: MediaModel, params: Params): number | undefined {
   const pricing = model.pricing;
   const mode = pricing?.billingMode;
-  const rules: Record<string, [string, string]> = {
-    token: ["按实际 Token 用量计费", "Billed by actual token usage"],
-    image: ["按张及尺寸档位计费", "Billed per image and size tier"],
-    video: ["按实际视频时长及清晰度计费", "Billed by actual video duration and resolution"],
-    per_request: ["按次计费", "Billed per request"],
-  };
-  const settlement = lang === "zh" ? "按实际结算" : "Subject to actual settlement";
-  const rule = rules[mode ?? ""]?.[lang === "zh" ? 0 : 1];
-  const schedule = pricing?.timeDependent ? (lang === "zh" ? "分时或高峰倍率适用" : "Time or peak multipliers apply") : undefined;
-  const fallback = [rule, schedule, settlement].filter(Boolean).join(lang === "zh" ? "，" : ". ");
-  if (!pricing || model.canGenerate === false || model.kind === "audio" || model.kind === "music" ||
-      pricing.currency !== "CNY" || pricing.timeDependent || amount(pricing.rate) === undefined ||
+  const multiplier = amount(pricing?.rate);
+  if (!pricing || model.canGenerate === false ||
+      ((model.kind === "audio" || model.kind === "music") && (model.canGenerate!==true || mode!=="per_request")) ||
+      pricing.currency !== "CNY" || pricing.timeDependent || multiplier === undefined ||
       !Array.isArray(params.references) || params.references.some((reference) => typeof reference !== "string" || !reference.trim()) ||
       params.references.length < model.minRefs || params.references.length > Math.min(model.maxRefs, 4) ||
       !supported(params.size, model.sizes) || !supported(params.resolution, model.resolutions) ||
       !supported(params.aspectRatio, model.aspectRatios) ||
-      (params.duration !== undefined && !model.durations.includes(params.duration))) return fallback;
+      (params.duration !== undefined && !model.durations.includes(params.duration))) return undefined;
 
   const size = params.size ?? (model.sizes.length === 1 ? model.sizes[0] : undefined);
   const resolution = params.resolution ?? (model.resolutions.length === 1 ? model.resolutions[0] : undefined);
   const sizeTier = imageTier(size ?? "");
   const resolutionTier = imageTier(resolution ?? "");
-  if (model.kind === "image" && sizeTier && resolutionTier && sizeTier !== resolutionTier) return fallback;
+  if (model.kind === "image" && sizeTier && resolutionTier && sizeTier !== resolutionTier) return undefined;
   let price: number | undefined;
   if (mode === "image" || mode === "per_request") {
     price = pricing.tiers.length ? selectedPrice(pricing.tiers, [size, resolution, sizeTier, resolutionTier]) : amount(pricing.unitPrice);
-    if (price !== undefined) price *= pricing.rate!;
+    if (price !== undefined) price *= multiplier;
   } else if (mode === "video" && params.duration !== undefined && Number.isSafeInteger(params.duration) && params.duration > 0) {
     // Generic video cards require an explicit model/resolution tier. A base
     // per_request_price alone does not establish the selected resolution rate.
     const rate = selectedPrice(pricing.tiers, [resolution]);
-    if (rate !== undefined) price = rate * params.duration * pricing.rate!;
+    if (rate !== undefined) price = rate * params.duration * multiplier;
   }
-  if (price === undefined || !Number.isFinite(price) || price < 0) return fallback;
+  return amount(price);
+}
+
+/** An estimate describes one output. All amounts remain subject to actual settlement. */
+export function estimate(model: MediaModel, params: Params, lang: "zh" | "en"): string {
+  const pricing = model.pricing;
+  const settlement = lang === "zh" ? "按实际结算" : "Subject to actual settlement";
+  const price = estimateAmount(model, params);
+  if (price === undefined) {
+    const rules: Record<string, [string, string]> = {
+      token: ["按实际 Token 用量计费", "Billed by actual token usage"],
+      image: ["按张及尺寸档位计费", "Billed per image and size tier"],
+      video: ["按实际视频时长及清晰度计费", "Billed by actual video duration and resolution"],
+      per_request: ["按次计费", "Billed per request"],
+    };
+    const rule = rules[pricing?.billingMode ?? ""]?.[lang === "zh" ? 0 : 1];
+    const schedule = pricing?.timeDependent ? (lang === "zh" ? "分时或高峰倍率适用" : "Time or peak multipliers apply") : undefined;
+    return [rule, schedule, settlement].filter(Boolean).join(lang === "zh" ? "，" : ". ");
+  }
   const formatted = price > 0 && price < 0.0001 ? "< CNY 0.0001" : "CNY " + price.toLocaleString("en-US", {
     minimumFractionDigits: 2, maximumFractionDigits: 4,
   });

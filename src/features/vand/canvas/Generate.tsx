@@ -29,13 +29,15 @@ export function RequestSummary({request:r,cost,assets}:{request:Request;cost:str
   const {t}=useTranslation("vandCanvas");
   return <div className="va-summary">
     <b>{r.model}</b>
-    <small>{["#"+r.group,r.size,r.resolution,r.aspectRatio,r.duration && r.duration+"s"].filter(Boolean).join(" · ")}</small>
+    <small>{[r.group?"#"+r.group:t("local"),r.size,r.resolution,r.aspectRatio,r.duration && r.duration+"s"].filter(Boolean).join(" · ")}</small>
     <p>{r.prompt}</p>
+    {r.audioOptions&&<small>{r.kind==="music"?t(r.audioOptions.instrumental?"instrumental":"standard"):
+      [r.audioOptions.voice,r.audioOptions.format?.toUpperCase()].join(" · ")}</small>}
     {r.references.length>0&&<div className="va-refs">{r.references.map(id=>{
       const asset=assets.find(a=>a.id===id);
       return asset?<Preview key={id} asset={asset}/>:<small key={id}>{t("linkMissing")}</small>;
     })}</div>}
-    <div className="va-cost">{t("fee")} · {cost}</div>
+    {cost&&<div className="va-cost">{t("fee")} · {cost}</div>}
   </div>;
 }
 export function Generate({node,board,groups,assets,jobs,change,disconnect,bookmark,importReference,groupId,setGroup}:{
@@ -100,6 +102,14 @@ export function Generate({node,board,groups,assets,jobs,change,disconnect,bookma
     <label>{t(links.length?"extra":"prompt")}
       <textarea rows={3} maxLength={4000} placeholder={t("promptHint")} value={d.text} onChange={e=>change({text:e.target.value})}/>
     </label>
+    {!isImage&&<label>{t("motion")}<select value="" onChange={e=>{
+      const sentence=e.target.value;
+      if(sentence&&!d.text.includes(sentence))change({text:[d.text.trim(),sentence].filter(Boolean).join("\n")});
+    }}>
+      <option value="">{t("motionAdd")}</option>
+      {["push","pull","orbit","track","still"].map(key=><option key={key} value={t(key)}
+        disabled={d.text.includes(t(key))||d.text.length+t(key).length>=4000}>{t(key)}</option>)}
+    </select></label>}
     {prompt&&<button onClick={()=>bookmark(prompt)} disabled={prompt.length>4000}><Bookmark size={15}/>{t("savePrompt")}</button>}
     {model&&model.maxRefs>0&&references.length<model.maxRefs&&<button onClick={importReference}>＋ {t("addRef")}</button>}
     {model&&<div className="va-cost">{t("fee")} · {price}</div>}
