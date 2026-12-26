@@ -13,6 +13,7 @@ import {
 import { PluginBoundary } from "@/features/plugins/boundary/PluginBoundary";
 import { pluginSettingsNavIcon } from "@/features/plugins/hub/PluginSettingsNavIcon";
 import { useChatStore } from "@/features/chat/store";
+import { useVandProfile } from "@/features/vand/VandAccount";
 import { ENGINE_IDS, type EngineId } from "./providers";
 import { CliHeaderActions } from "./CliHeaderActions";
 import {
@@ -104,17 +105,18 @@ export default function SettingsPage() {
    *  empty list (probe still running or failed) means "don't split" — never
    *  collapse the whole rail away. */
   const engines = useChatStore((s) => s.engines);
+  const vandProfile = useVandProfile();
   /** CLI 管理 rail keys in display order (user order wins over registry order). */
   const orderedCliKeys = useMemo(() => {
     const keys = sections
-      .filter((def) => def.group === "cli")
+      .filter((def) => def.group === "cli" && (!vandProfile || !def.key.startsWith("cli:") || def.key === "cli:codex"))
       .sort((a, b) => a.order - b.order)
       .map((def) => def.key);
     return orderByStoredKeys(
       keys.map((key) => ({ key })),
       cliNavOrder,
     ).map((entry) => entry.key);
-  }, [sections, cliNavOrder]);
+  }, [sections, cliNavOrder, vandProfile]);
   // Legacy links land on a CLI 管理 page: ?page=cliConfig → first CLI,
   // ?page=dsh → the DSH engine page (its host section merged there).
   // ?page=agentsPrompts was the old combined 智能体与提示词 page; it opens the
@@ -194,7 +196,10 @@ export default function SettingsPage() {
             },
           ];
         }
-        const ordered = orderByStoredKeys(items, orderedCliKeys);
+        const cliItems = vandProfile
+          ? items.filter((item) => !item.key.startsWith("cli:") || item.key === "cli:codex")
+          : items;
+        const ordered = orderByStoredKeys(cliItems, orderedCliKeys);
         // CLIs whose binary isn't installed drop into a 未安装 bucket with
         // grayed icons, CLIs the user turned off into the 未启用 bucket.
         // Both buckets only exist once the engine
@@ -285,7 +290,13 @@ export default function SettingsPage() {
       })
       .sort((a, b) => a.order - b.order);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sections, t, i18n.language, cliNavOrder, orderedCliKeys, engines, pluginsNavOrder, pluginsExpanded]);
+  }, [sections, t, i18n.language, cliNavOrder, orderedCliKeys, engines, pluginsNavOrder, pluginsExpanded, vandProfile]);
+
+  const filteredSearchEntries = useMemo(() => {
+    const all = settingsSearchEntries();
+    if (!vandProfile) return all;
+    return all.filter((entry) => !entry.page.startsWith("cli:") || entry.page === "cli:codex");
+  }, [vandProfile]);
 
   const titles = useMemo(() => {
     const map: Record<string, string> = {};
@@ -304,7 +315,7 @@ export default function SettingsPage() {
       titles={titles}
       renderPage={renderPage}
       renderHeaderActions={renderHeaderActions}
-      searchEntries={settingsSearchEntries()}
+      searchEntries={filteredSearchEntries}
     />
   );
 }

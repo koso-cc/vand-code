@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { useTranslation } from "react-i18next";
 import { ArrowRight, ArrowUpRight, LoaderCircle } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
+import { invoke as transportInvoke } from "@/lib/transport";
 import { isWeb, openExternal } from "@/lib/platform";
 import { APP_VERSION } from "@/version/app-version";
 import type { Profile } from "./billing";
@@ -82,6 +83,34 @@ export function VandGate({ children }: { children: ReactNode }) {
   const sequence = useRef(0);
   const connecting = useRef(false);
 
+  const [webChecked, setWebChecked] = useState(!isWeb);
+  const [webLocked, setWebLocked] = useState(false);
+
+  const loadWebProfile = useCallback(async () => {
+    if (!isWeb) return;
+    setWebChecked(false);
+    try {
+      const profile = await transportInvoke<Profile | null>("vand_profile");
+      if (profile) {
+        setAccount(profile);
+        setWebLocked(false);
+      } else {
+        setAccount(null);
+        setWebLocked(true);
+      }
+    } catch {
+      setAccount(null);
+      setWebLocked(true);
+    } finally {
+      setWebChecked(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isWeb) return;
+    void loadWebProfile();
+  }, [loadWebProfile]);
+
   useEffect(() => {
     if (account && !isWeb) return connectFeedback();
   }, [account?.email, account?.expires_at]);
@@ -149,7 +178,29 @@ export function VandGate({ children }: { children: ReactNode }) {
     }
   };
 
-  if (isWeb) return children;
+  if (isWeb) {
+    if (account) {
+      return <Account.Provider value={{ profile: account, updateProfile }}>{children}</Account.Provider>;
+    }
+    if (!webChecked) {
+      return <main className="vc-login"><section className="vc-entry"><div className="vc-form">
+        <LoaderCircle className="animate-spin" size={24}/>
+        <p>{t("loading")}</p>
+      </div></section></main>;
+    }
+    if (webLocked) {
+      return <main className="vc-login"><section className="vc-entry"><div className="vc-form">
+        <img className="vc-mark" alt="" src="/app-icon.png"/>
+        <h1>{t("webLockedTitle")}</h1>
+        <p aria-live="polite">{t("webLockedDesc")}</p>
+        <button className="vc-action" type="button" onClick={() => void loadWebProfile()}>
+          {t("retry")}
+          <ArrowRight size={17}/>
+        </button>
+      </div></section></main>;
+    }
+    return children;
+  }
   if (account) return <Account.Provider value={{ profile: account, updateProfile }}>{children}</Account.Provider>;
 
   const waiting = status === "login";
@@ -182,7 +233,14 @@ export function VandGate({ children }: { children: ReactNode }) {
 }
 
 export function VandAccount() {
+  const { t } = useTranslation("vand");
   const session = useContext(Account);
   if (!session) return null;
+  if (isWeb) {
+    return <div className="px-3 pb-1 text-caption-1-regular text-text-tertiary" title={t("webReadOnlyBadge")}>
+      <div className="truncate font-medium text-text-secondary">{session.profile.email}</div>
+      <div className="truncate">{session.profile.group_name}</div>
+    </div>;
+  }
   return <AccountCenter profile={session.profile} onProfileChange={session.updateProfile}/>;
 }

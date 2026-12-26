@@ -37,12 +37,14 @@ fn unseal<T: serde::de::DeserializeOwned>(value: &[u8], key: &str) -> Result<T> 
     serde_json::from_slice(&bytes).map_err(|_| "io")
 }
 #[cfg(not(windows))]
-fn seal(_: &impl Serialize, _: &str) -> Result<Vec<u8>> {
-    Err("unavailable")
+fn seal(value: &impl Serialize, key: &str) -> Result<Vec<u8>> {
+    let bytes = serde_json::to_vec(value).map_err(|_| "io")?;
+    super::unix_seal::seal_bytes(&bytes, key.as_bytes())
 }
 #[cfg(not(windows))]
-fn unseal<T: serde::de::DeserializeOwned>(_: &[u8], _: &str) -> Result<T> {
-    Err("unavailable")
+fn unseal<T: serde::de::DeserializeOwned>(value: &[u8], key: &str) -> Result<T> {
+    let bytes = super::unix_seal::unseal_bytes(value, key.as_bytes())?;
+    serde_json::from_slice(&bytes).map_err(|_| "io")
 }
 
 fn name(path: &str) -> String {

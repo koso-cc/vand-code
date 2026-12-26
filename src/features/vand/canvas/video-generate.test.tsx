@@ -64,7 +64,8 @@ describe("video generation", () => {
   beforeEach(async () => {
     localStorage.clear();
     native.mockReset();
-    native.mockResolvedValue({ taskId: "video-fixture" });
+    native.mockImplementation(async (command: string) =>
+      command === "vand_media_approve" ? "video-permit" : { taskId: "video-fixture" });
     Object.defineProperties(HTMLDialogElement.prototype, {
       showModal: { configurable: true, value(this: HTMLDialogElement) { this.setAttribute("open", ""); } },
       close: { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute("open"); } },
@@ -126,9 +127,10 @@ describe("video generation", () => {
       confirm.click();
       confirm.click();
     });
-    expect(native).toHaveBeenCalledExactlyOnceWith("vand_media_submit", { email: studio.email, request: expect.objectContaining({
+    const submits = native.mock.calls.filter(([command]) => command === "vand_media_submit");
+    expect(submits).toEqual([["vand_media_submit", { email: studio.email, request: expect.objectContaining({
       model: extendModel, references: [], videoOptions: { mode: "extend", previousVideoUrl: sourceVideo },
-    }) });
+    }), approvalToken: "video-permit" }]]);
     expect(studio.lib().jobs[0].status).toBe("queued");
     expect(createStudio(profile.email, "Video").lib().jobs[0].request).toMatchObject({
       videoOptions: { mode: "extend", previousVideoUrl: sourceVideo },
@@ -157,7 +159,7 @@ describe("video generation", () => {
     await act(async () => button("Confirm and generate").click());
     expect(submissions()).toEqual([["vand_media_submit", { email: studio.email, request: expect.objectContaining({
       model: frameModel, references: [], videoOptions: { mode: "first_last_frame", firstFrameUrl: firstFrame },
-    }) }]]);
+    }), approvalToken: "video-permit" }]]);
   });
 
   it("clears frame options when switching models and keeps plain video generation available", async () => {
@@ -176,16 +178,18 @@ describe("video generation", () => {
     expect(host.querySelector('input[type="url"]')).toBeNull();
     await act(async () => button("Generate").click());
     await act(async () => button("Confirm and generate").click());
-    expect(native.mock.calls[0][1]).toMatchObject({ request: { model: frameModel, references: [] } });
-    expect(native.mock.calls[0][1]).not.toHaveProperty("request.videoOptions");
+    const submitCall = native.mock.calls.find(([command]) => command === "vand_media_submit")!;
+    expect(submitCall[1]).toMatchObject({ request: { model: frameModel, references: [] }, approvalToken: "video-permit" });
+    expect(submitCall[1]).not.toHaveProperty("request.videoOptions");
   });
 
   it("sends both native frame roles with their original signed URLs", async () => {
     await render(frameModel, false, { mode: "first_last_frame", firstFrameUrl: firstFrame, lastFrameUrl: lastFrame });
     await act(async () => button("Generate").click());
     await act(async () => button("Confirm and generate").click());
-    expect(native).toHaveBeenCalledExactlyOnceWith("vand_media_submit", { email: studio.email, request: expect.objectContaining({
+    const submits = native.mock.calls.filter(([command]) => command === "vand_media_submit");
+    expect(submits).toEqual([["vand_media_submit", { email: studio.email, request: expect.objectContaining({
       model: frameModel, references: [], videoOptions: { mode: "first_last_frame", firstFrameUrl: firstFrame, lastFrameUrl: lastFrame },
-    }) });
+    }), approvalToken: "video-permit" }]]);
   });
 });

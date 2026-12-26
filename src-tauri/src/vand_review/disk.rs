@@ -127,8 +127,76 @@ mod platform {
     }
 }
 
-// VAND device login, the encrypted review journal and rollback are Windows-only.
-#[cfg(not(windows))]
+#[cfg(unix)]
+mod platform {
+    use super::*;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+
+    fn info(file: &File, dir: bool) -> Result<std::fs::Metadata> {
+        let meta = file.metadata().map_err(|_| "io")?;
+        if meta.file_type().is_symlink()
+            || meta.is_dir() != dir
+            || (!dir && meta.nlink() != 1)
+            || meta.ino() == 0
+        {
+            return Err("unavailable");
+        }
+        Ok(meta)
+    }
+
+    pub fn stamp(file: &File, dir: bool) -> Result<String> {
+        let m = info(file, dir)?;
+        let mut out = format!(
+            "{}:{}:{}:{}",
+            m.dev(),
+            m.ino(),
+            m.ctime(),
+            m.ctime_nsec()
+        );
+        if !dir {
+            out.push_str(&format!(
+                ":{}:{}:{}",
+                m.mtime(),
+                m.mtime_nsec(),
+                m.len()
+            ));
+        }
+        Ok(out)
+    }
+
+    pub fn lock_dir(path: &Path) -> Result<File> {
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+            .open(path)
+            .map_err(|_| "changed")?;
+        info(&file, true)?;
+        Ok(file)
+    }
+
+    pub fn options(_delete: bool, write: bool) -> OpenOptions {
+        let mut flags = OpenOptions::new();
+        flags
+            .read(true)
+            .write(write)
+            .custom_flags(libc::O_NOFOLLOW);
+        flags
+    }
+
+    pub fn remove_verified(path: &Path, file: &File) -> Result<()> {
+        let expected = file.metadata().map_err(|_| "io")?;
+        let current = std::fs::symlink_metadata(path).map_err(|_| "changed")?;
+        if current.file_type().is_symlink()
+            || current.dev() != expected.dev()
+            || current.ino() != expected.ino()
+        {
+            return Err("changed");
+        }
+        std::fs::remove_file(path).map_err(|_| "io")
+    }
+}
+
+#[cfg(not(any(windows, unix)))]
 mod platform {
     use super::*;
     pub fn lock_dir(_: &Path) -> Result<File> {
@@ -138,9 +206,6 @@ mod platform {
         OpenOptions::new()
     }
     pub fn stamp(_: &File, _: bool) -> Result<String> {
-        Err("unavailable")
-    }
-    pub fn disposition(_: &File, _: bool) -> Result<()> {
         Err("unavailable")
     }
 }
@@ -257,11 +322,25 @@ pub(super) fn prepare(root: &Path, id: &str, path: &str, patch: &Patch) -> Resul
 impl Restore {
     fn apply(&mut self) -> Result<()> {
         let Some(text) = &self.before else {
-            // Deletion remains pending until the handle closes. It can be
-            // cancelled if a later write or the journal commit fails.
-            platform::disposition(self.target.file.as_ref().ok_or("io")?, true)?;
-            self.touched = true;
-            return Ok(());
+            #[cfg(windows)]
+            {
+                // Deletion remains pending until the handle closes. It can be
+                // cancelled if a later write or the journal commit fails.
+                platform::disposition(self.target.file.as_ref().ok_or("io")?, true)?;
+                self.touched = true;
+                return Ok(());
+            }
+            #[cfg(unix)]
+            {
+                let file = self.target.file.as_ref().ok_or("io")?;
+                platform::remove_verified(&self.target.path, file)?;
+                self.touched = true;
+                return Ok(());
+            }
+            #[cfg(not(any(windows, unix)))]
+            {
+                return Err("unavailable");
+            }
         };
         if self.target.file.is_none() {
             // CREATE_NEW also covers a file arriving after preflight.
@@ -280,15 +359,49 @@ impl Restore {
         if !self.touched {
             return Ok(());
         }
-        let file = self.target.file.as_mut().ok_or("io")?;
-        match (&self.target.text, &self.before) {
-            (None, _) => platform::disposition(file, true),
-            (_, None) => platform::disposition(file, false),
-            (Some(text), Some(_)) => {
-                replace(file, text).map_err(|_| "io")?;
-                file.set_modified(self.modified.ok_or("io")?)
-                    .map_err(|_| "io")
+        #[cfg(windows)]
+        {
+            let file = self.target.file.as_mut().ok_or("io")?;
+            match (&self.target.text, &self.before) {
+                (None, _) => platform::disposition(file, true),
+                (_, None) => platform::disposition(file, false),
+                (Some(text), Some(_)) => {
+                    replace(file, text).map_err(|_| "io")?;
+                    file.set_modified(self.modified.ok_or("io")?)
+                        .map_err(|_| "io")
+                }
             }
+        }
+        #[cfg(unix)]
+        {
+            match (&self.target.text, &self.before) {
+                (None, _) => {
+                    let file = self.target.file.as_ref().ok_or("io")?;
+                    platform::remove_verified(&self.target.path, file)
+                }
+                (Some(text), None) => {
+                    let mut file = platform::options(true, true)
+                        .create_new(true)
+                        .open(&self.target.path)
+                        .map_err(|_| "io")?;
+                    replace(&mut file, text).map_err(|_| "io")?;
+                    if let Some(modified) = self.modified {
+                        let _ = file.set_modified(modified);
+                    }
+                    self.target.file = Some(file);
+                    Ok(())
+                }
+                (Some(text), Some(_)) => {
+                    let file = self.target.file.as_mut().ok_or("io")?;
+                    replace(file, text).map_err(|_| "io")?;
+                    file.set_modified(self.modified.ok_or("io")?)
+                        .map_err(|_| "io")
+                }
+            }
+        }
+        #[cfg(not(any(windows, unix)))]
+        {
+            Err("unavailable")
         }
     }
 }

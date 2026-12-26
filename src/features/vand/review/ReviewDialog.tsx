@@ -18,6 +18,7 @@ type Decision = "kept" | "undone";
 type DialogProps = {
   workspace: string;
   sessionId: string | null;
+  initialQuery?: string;
   history: { tasks: ReviewTask[]; loading: boolean; failed: boolean; revision: number };
   saving: boolean;
   archiveError: boolean;
@@ -31,10 +32,10 @@ function sameTarget(a: ReviewTarget | null | undefined, b: ReviewTarget | null) 
   return Boolean(a && b && a.taskId === b.taskId && a.path === b.path);
 }
 
-export function ReviewDialog({ workspace, sessionId, history, saving, archiveError, onClose, onRetry, onDecide, onRestore }: DialogProps) {
+export function ReviewDialog({ workspace, sessionId, initialQuery = "", history, saving, archiveError, onClose, onRetry, onDecide, onRestore }: DialogProps) {
   const { t, i18n } = useTranslation("vandReview");
-  const [currentOnly, setCurrentOnly] = useState(sessionId !== null);
-  const [query, setQuery] = useState("");
+  const [currentOnly, setCurrentOnly] = useState(sessionId !== null && !initialQuery);
+  const [query, setQuery] = useState(initialQuery);
   const [selectedTaskId, setSelectedTaskId] = useState<string>();
   const [selectedFile, setSelectedFile] = useState<ReviewTarget>();
   const [batch, setBatch] = useState<{ taskId: string; files: ReviewFile[] }>();

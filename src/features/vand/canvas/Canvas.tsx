@@ -19,6 +19,7 @@ import { Timeline } from "./Timeline";
 import { Collection } from "./Collection";
 import { Projects } from "./Projects";
 import { Clapperboard, Folders, Library } from "lucide-react";
+import { useChatStore, sessionKey } from "@/features/chat/store";
 import { AudioTools } from "./AudioTools";
 import { link, tile, duplicateSelection, newBoard, toggleFrame, mayConnect, pending, mediaError,
   type Studio, type Asset, type Tile, type TileData, type Board, type Job } from "./studio";
@@ -181,6 +182,29 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
   async function download(asset:Asset){
     try{await invoke("vand_media_export",{email:studio.email,id:asset.id})}catch(e){warn(mediaError(e))}
   }
+  const activeWorkspace = useChatStore((s) => {
+    const candidate = s.active?.workspacePath ?? s.workspaces.find((w) => !w.path.startsWith("//wsl") && !w.path.startsWith("\\\\wsl"))?.path;
+    return candidate && !candidate.startsWith("//wsl") && !candidate.startsWith("\\\\wsl") ? candidate : undefined;
+  });
+  async function sendToWorkspace(asset:Asset){
+    if(!activeWorkspace)return;
+    try{
+      const saved=await invoke<{absolutePath:string;relativePath:string}>("vand_media_save_to_workspace",{
+        email:studio.email,id:asset.id,workspace:activeWorkspace,
+      });
+      const chat=useChatStore.getState();
+      const target=chat.active;
+      if(target){
+        const key=sessionKey(target.engine,target.sessionId,target.workspacePath);
+        const existing=chat.drafts[key]??"";
+        const mention=`@${saved.relativePath}`;
+        const next=existing.trim()?`${existing.trimEnd()} ${mention} `:`${mention} `;
+        chat.setDraft(key,next);
+      }
+      show(undefined);
+      close();
+    }catch(e){warn(mediaError(e))}
+  }
   function restoreJob(job:Job){
     const {prompt,kind,references,...options}=job.request;
     const pos=center(),n=tile(kind,pos,job.local?{...job.local,engine:"local",text:prompt}:{...options,text:prompt});
@@ -327,7 +351,7 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
                   <label>{t(selected.data.kind)}<textarea rows={6} maxLength={4000} value={selected.data.text}
                     onChange={e=>change(selected.id,{text:e.target.value})}/></label>
                   {selected.data.kind==="prompt"&&<button disabled={!selected.data.text.trim()} onClick={()=>bookmark(selected.data.text)}>{t("savePrompt")}</button>}
-                </>:selected.data.asset?<><Preview asset={selected.data.asset}/><button onClick={()=>download(selected.data.asset!)}>{t("export")}</button></>:
+                </>:selected.data.asset?<><Preview asset={selected.data.asset}/><button onClick={()=>download(selected.data.asset!)}>{t("export")}</button>{activeWorkspace&&<button onClick={()=>void sendToWorkspace(selected.data.asset!)}>{t("saveToWorkspace")}</button>}</>:
                 selected.data.kind==="audio"||selected.data.kind==="music"?
                 <AudioTools node={selected} board={board} jobs={jobs} groups={groups} status={status} reload={reload} change={patch=>change(selected.id,patch)}
                   disconnect={id=>erase([],[id])}/>:
@@ -353,7 +377,8 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
               <p>{t("importHint")}</p>
               {assets.map(a=><div key={a.id} className="va-row"><Preview asset={a}/>
                 <div className="va-actions"><button onClick={()=>add("asset",{asset:a})}>{t("add")}</button>
-                <button onClick={()=>download(a)}>{t("export")}</button></div></div>)}
+                <button onClick={()=>download(a)}>{t("export")}</button>
+                {activeWorkspace&&<button onClick={()=>void sendToWorkspace(a)}>{t("saveToWorkspace")}</button>}</div></div>)}
             </>}
             {pane==="prompts"&&<>
               {!lib.prompts.length&&<p>{t("empty")}</p>}
@@ -394,7 +419,10 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
         assets={assets} close={()=>showBatch(false)}/>}
       {preview&&<Modal title={t("preview")} close={()=>show(undefined)}>
         <div className="va-large"><Preview large asset={preview} onFrame={storeFrame}/></div>
-        <button onClick={()=>download(preview)}>{t("export")}</button>
+        <div className="va-actions">
+          <button onClick={()=>download(preview)}>{t("export")}</button>
+          {activeWorkspace&&<button className="va-primary" onClick={()=>void sendToWorkspace(preview)}>{t("saveToWorkspace")}</button>}
+        </div>
       </Modal>}
       {remove&&<Modal title={t("removeBoard")} close={()=>setRemove(false)}><p>{t("confirmDelete")}</p>
         <div className="va-actions"><button onClick={()=>setRemove(false)}>{t("cancel")}</button>

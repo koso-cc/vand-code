@@ -5,6 +5,7 @@ import type { Profile } from "./billing";
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), profile: null as Profile | null }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
+vi.mock("@/lib/transport", () => ({ invoke: mocks.invoke, isWeb: false }));
 vi.mock("./VandAccount", () => ({ useVandProfile: () => mocks.profile }));
 vi.mock("@/components/dialogs", () => ({
   ModalShell: ({ children, label }: { children: ReactNode; label: string }) =>

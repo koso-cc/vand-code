@@ -771,6 +771,20 @@ export interface ClipboardFileSnapshot {
   changeCount: number | null;
 }
 
+export interface VandCodeHit {
+  relative: string;
+  line: number;
+  column: number;
+  kind: "match" | "definition" | "referenceCandidate";
+  preview: string;
+}
+
+export interface VandCodeSearchResult {
+  results: VandCodeHit[];
+  total: number;
+  limitReached: boolean;
+}
+
 export interface SearchHit {
   path: string;
   line: number;
@@ -1992,6 +2006,15 @@ export const ipc = {
     ),
   searchText: (path: string, query: string) =>
     withGrantRetry(() => invoke<SearchHit[]>("search_text", { path, query })),
+  vandSearchCode: (
+    path: string,
+    query: string,
+    mode: "content" | "symbol",
+    limit?: number,
+  ) =>
+    withGrantRetry(() =>
+      invoke<VandCodeSearchResult>("vand_search_code", { path, query, mode, limit }),
+    ),
   /** Whole-tree file index for the composer @-mention picker (relative
    * paths; backend caps at 20k entries). */
   listFileIndex: (path: string, includeIgnored = false) =>

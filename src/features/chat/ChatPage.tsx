@@ -24,6 +24,7 @@ import { useChatSidebar } from "./use-chat-sidebar";
 import { ChatPageDialogs, type ChatPageDialog } from "./ChatPageDialogs";
 import { ChatPanelHeader } from "./ChatPanelHeader";
 import { PANEL_TOGGLE_CLASSES } from "./panel-toggle-classes";
+import { useVandProfile } from "@/features/vand/VandAccount";
 import { ChatSidebarFrame } from "./ChatSidebarFrame";
 import { ChatSidePanel } from "./ChatSidePanel";
 import { ChatCenterPane } from "./ChatCenterPane";
@@ -191,6 +192,7 @@ export default function ChatPage() {
 
   // 内测功能（设置 → 其他 → 内测功能，默认关闭）：入口按开关显示/隐藏。
   const betaNewBrowser = useBetaFeature("newBrowser");
+  const vandProfile = useVandProfile();
   const betaMissionWorkbench = useBetaFeature("missionWorkbench");
 
   // ⌘W: close the tab in view, same path as the tab strip's × (a dirty file
@@ -249,7 +251,7 @@ export default function ChatPage() {
         onNewSession={handleNewSession}
         onNewBrowser={!isWeb && betaNewBrowser ? handleNewBrowser : undefined}
         onOpenPlugins={handleOpenPlugins}
-        onOpenMission={betaMissionWorkbench ? handleOpenMission : undefined}
+        onOpenMission={!vandProfile && betaMissionWorkbench ? handleOpenMission : undefined}
         onReorderWorkspaces={handleReorderWorkspaces}
         onDropWorkspaceToSection={handleDropWorkspaceToSection}
         onCreateGroup={handleCreateGroup}

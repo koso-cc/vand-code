@@ -32,6 +32,11 @@ const zh = {
   noCandidates: "未发现可添加的技术名。",
   applyCandidates: "加入技术栈",
   dismissCandidates: "忽略",
+  syncNative: "同步至原生记忆库",
+  syncingNative: "正在同步…",
+  syncedNative: "已同步至原生项目记忆库。",
+  syncError: "同步至原生记忆库失败，本地记忆已保留。",
+  syncHint: "可选将非敏感规范同步到应用原生记忆库，便于启用记忆工具的会话按需查阅。",
 };
 
 type Copy = Record<keyof typeof zh, string>;
@@ -68,6 +73,11 @@ const en: Copy = {
   noCandidates: "No new technologies found.",
   applyCandidates: "Add to stack",
   dismissCandidates: "Dismiss",
+  syncNative: "Sync to native memory",
+  syncingNative: "Syncing…",
+  syncedNative: "Synced to native project memory.",
+  syncError: "Could not sync to native memory. Local project memory was kept.",
+  syncHint: "Optionally sync non-sensitive conventions to the native memory store so memory-enabled sessions can consult them.",
 };
 
 const ko: Copy = {
@@ -102,6 +112,11 @@ const ko: Copy = {
   noCandidates: "추가할 기술을 찾지 못했습니다.",
   applyCandidates: "기술 스택에 추가",
   dismissCandidates: "무시",
+  syncNative: "네이티브 메모리에 동기화",
+  syncingNative: "동기화 중…",
+  syncedNative: "네이티브 프로젝트 메모리에 동기화했습니다.",
+  syncError: "네이티브 메모리 동기화에 실패했습니다. 로컬 메모리는 유지됩니다.",
+  syncHint: "비민감 규칙을 네이티브 메모리 저장소에 선택적으로 동기화해 메모리 기능이 켜진 대화에서 참조할 수 있습니다.",
 };
 
 for (const [language, copy] of Object.entries({ zh, en, ko })) {

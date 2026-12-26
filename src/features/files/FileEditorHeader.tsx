@@ -1,5 +1,8 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { invoke } from "@tauri-apps/api/core";
 import Eye from "lucide-react/dist/esm/icons/eye";
+import Palette from "lucide-react/dist/esm/icons/palette";
 import PencilLine from "lucide-react/dist/esm/icons/pencil-line";
 import RefreshCw from "lucide-react/dist/esm/icons/refresh-cw";
 import Save from "lucide-react/dist/esm/icons/save";
@@ -9,9 +12,15 @@ import TextCursorInput from "lucide-react/dist/esm/icons/text-cursor-input";
 import WrapText from "lucide-react/dist/esm/icons/wrap-text";
 import { ActionFeedbackIcon, type ActionFeedback } from "@/components/base/action-feedback";
 import { Button } from "@/components/base/buttons/button";
+import { isWeb } from "@/lib/platform";
+import { useVandProfile } from "@/features/vand/VandAccount";
+import type { Asset } from "@/features/vand/canvas/studio";
 import type { EditorViewMode } from "./editor-view-mode";
 import { cx } from "@/utils/cx";
 import "./editor-completion.copy";
+import "@/features/vand/canvas/studio-copy";
+
+const CANVAS_MEDIA_EXT = /\.(?:png|jpe?g|webp|mp4|mp3|wav)$/i;
 
 export function FileEditorHeader({
   path,
@@ -76,6 +85,26 @@ export function FileEditorHeader({
 }) {
   const { t } = useTranslation();
   const { t: completionText } = useTranslation("vandEditorCompletion");
+  const { t: canvasText } = useTranslation("vandCanvas");
+  const vandProfile = useVandProfile();
+  const [sendingToCanvas, setSendingToCanvas] = useState(false);
+  const canSendToCanvas = !isWeb && Boolean(vandProfile) && CANVAS_MEDIA_EXT.test(name);
+
+  const handleSendToCanvas = async () => {
+    if (!vandProfile || sendingToCanvas) return;
+    setSendingToCanvas(true);
+    try {
+      const asset = await invoke<Asset>("vand_media_import_workspace_file", {
+        email: vandProfile.email,
+        path,
+      });
+      window.dispatchEvent(new CustomEvent<Asset>("vand:canvas-import-asset", { detail: asset }));
+    } catch {
+      // Non-fatal: unsupported/invalid media files stay in the editor.
+    } finally {
+      setSendingToCanvas(false);
+    }
+  };
 
   return (
     <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-button-default px-3 py-1">
@@ -212,6 +241,17 @@ export function FileEditorHeader({
           className={completionEnabled ? "bg-background-tertiary-default text-text-primary" : "text-text-tertiary"}
           onClick={onToggleCompletion}
         />
+      )}
+      {canSendToCanvas && (
+        <Button
+          variant="secondary"
+          size="xs"
+          leadingIcon={Palette}
+          disabled={sendingToCanvas}
+          onClick={() => void handleSendToCanvas()}
+        >
+          {canvasText("sendToCanvas")}
+        </Button>
       )}
       {!readOnly && (
         <Button

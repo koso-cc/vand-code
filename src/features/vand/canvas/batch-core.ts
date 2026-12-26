@@ -196,6 +196,7 @@ export async function runBatch(
   jobCosts: string[],
   signal: AbortSignal,
   onCompleted: (count: number) => void,
+  approvalToken?: string,
 ): Promise<BatchResult> {
   let completed = 0;
   const stop = (status: StopReason): BatchResult => ({ status, completed });
@@ -224,7 +225,7 @@ export async function runBatch(
       }
 
       try {
-        if (!await studio.submit(board.id, result.id, request, jobCosts[index])) {
+        if (!await studio.submit(board.id, result.id, request, jobCosts[index], approvalToken)) {
           removeUnsentNode(studio, board.id, result.id, true);
           return stop("storage");
         }

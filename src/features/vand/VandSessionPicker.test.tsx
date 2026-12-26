@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   remember: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
+vi.mock("@/lib/transport", () => ({ invoke: mocks.invoke, isWeb: false }));
 vi.mock("@/lib/ipc", () => ({ ipc: { rememberSessionProvider: mocks.remember } }));
 vi.mock("./VandAccount", () => ({ useVandProfile: () => mocks.profile }));
 vi.mock("@/features/chat/store", () => ({

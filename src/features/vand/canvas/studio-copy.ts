@@ -15,6 +15,8 @@ const en = {
   firstFrame:"Start",lastFrame:"End",saveFrame:"Save frame",nextShot:"Use this frame for the next shot",
   importHint:"Import images, MP4, WAV or MP3. Open a video to extract a frame.",
   emptyCanvas:"Add a node or choose a template to start.",
+  saveToWorkspace:"Save to project & @mention",
+  sendToCanvas:"Send to V& Canvas",
 };
 const zh:typeof en = {
   templates:"模板与搭建", batchOpen:"批量生成与对比", device:"本机制作", cloud:"VAND 云端",
@@ -30,6 +32,8 @@ const zh:typeof en = {
   firstFrame:"定位首帧",lastFrame:"定位尾帧",saveFrame:"保存当前帧",nextShot:"用当前帧续拍",
   importHint:"支持图片、MP4 视频和 WAV、MP3 音频。打开视频预览可截取画面。",
   emptyCanvas:"从工具栏添加节点，或选择模板开始。",
+  saveToWorkspace:"存入项目并 @引用",
+  sendToCanvas:"送入创作画布",
 };
 const ko:typeof en = {
   templates:"템플릿",batchOpen:"일괄 생성 및 비교",device:"기기에서",cloud:"VAND 클라우드",
@@ -44,5 +48,7 @@ const ko:typeof en = {
   firstFrame:"첫 프레임",lastFrame:"끝 프레임",saveFrame:"프레임 저장",nextShot:"다음 장면에 사용",
   importHint:"이미지, MP4, WAV, MP3를 가져오세요. 영상에서 프레임을 캡처할 수 있습니다.",
   emptyCanvas:"노드를 추가하거나 템플릿을 선택하세요.",
+  saveToWorkspace:"프로젝트에 저장 후 @참조",
+  sendToCanvas:"V& Canvas로 보내기",
 };
 for(const [locale,copy] of Object.entries({zh,en,ko})) i18n.addResourceBundle(locale,"vandCanvas",copy,true,true);

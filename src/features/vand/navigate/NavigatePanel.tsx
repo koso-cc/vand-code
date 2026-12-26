@@ -145,6 +145,23 @@ function WorkspaceNavigatePanel({ workspace, onInsert, onClose }: Pick<NavigateP
     setSelected(null);
     setActionError(null);
     try {
+      if (typeof ipc.vandSearchCode === "function") {
+        const nativeResult = await ipc.vandSearchCode(workspace, term, searchMode, 100);
+        if (searchRequest.current === request) {
+          setSearch({
+            status: "ready",
+            results: nativeResult.results.map((hit) => ({
+              relative: hit.relative,
+              line: hit.line,
+              kind: hit.kind,
+              preview: hit.preview,
+            })),
+            total: nativeResult.total,
+            nativeLimitReached: nativeResult.limitReached,
+          });
+        }
+        return;
+      }
       const cached = localIndex ?? (sharedIndex?.status === "ready" ? sharedIndex.entries : null);
       const [canonicalRoot, index] = await Promise.all([
         ipc.grantScope(workspace),
@@ -311,7 +328,7 @@ function WorkspaceNavigatePanel({ workspace, onInsert, onClose }: Pick<NavigateP
             {search.results.map((hit) => {
               const path = hit.relative + ":" + hit.line;
               return <li key={path}>
-                <button type="button" title={path} aria-pressed={selected === hit} disabled={working !== null}
+                <button type="button" title={hit.preview ? `${path} — ${hit.preview}` : path} aria-pressed={selected === hit} disabled={working !== null}
                   onClick={() => { setSelected(hit); setActionError(null); }}>
                   <span>{path}</span>
                   {hit.kind !== "match" && <small>{t(hit.kind)}</small>}

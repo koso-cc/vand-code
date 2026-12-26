@@ -4,7 +4,9 @@
 mod disk;
 mod journal;
 mod patch;
-#[cfg(all(test, windows))]
+#[cfg(not(windows))]
+mod unix_seal;
+#[cfg(test)]
 mod tests;
 
 use parking_lot::Mutex;
@@ -69,15 +71,20 @@ impl Project {
 
     fn open(workspace: &Path, email: &str) -> Result<Self> {
         let path = slashes(workspace.to_str().ok_or("unavailable")?);
-        if !workspace.is_absolute()
-            || path.starts_with("//")
-            || !matches!(path.as_bytes().get(1..3), Some(b":/"))
-        {
+        #[cfg(windows)]
+        let valid_prefix = !path.starts_with("//") && matches!(path.as_bytes().get(1..3), Some(b":/"));
+        #[cfg(not(windows))]
+        let valid_prefix = path.starts_with('/') && !path.starts_with("//");
+        if !workspace.is_absolute() || !valid_prefix {
             return Err("unavailable");
         }
         let root = workspace.canonicalize().map_err(|_| "unavailable")?;
         let canonical = slashes(root.to_str().ok_or("unavailable")?);
-        if !canonical.eq_ignore_ascii_case(&path) {
+        #[cfg(windows)]
+        let matches_canonical = canonical.eq_ignore_ascii_case(&path);
+        #[cfg(not(windows))]
+        let matches_canonical = canonical == path;
+        if !matches_canonical {
             return Err("unavailable");
         }
         let root_id = disk::root_id(&root)?;

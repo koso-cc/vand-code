@@ -431,7 +431,7 @@ async fn gateway_json(path: &str) -> Result<Value, String> {
         .map_err(|_| "VandProtocolError: invalid gateway JSON response".to_string())
 }
 
-fn current_credential() -> Result<(String, Uuid), String> {
+pub(crate) fn current_credential() -> Result<(String, Uuid), String> {
     let state = AUTH.lock();
     let Some(session) = state.session.as_ref() else {
         return Err("VandNotLoggedIn: no active desktop session".to_string());
@@ -600,16 +600,48 @@ fn restore_credential() -> Result<Option<Profile>, String> {
     Ok(Some(profile))
 }
 
+async fn confirm_logout(window: &tauri::WebviewWindow, email: &str) -> bool {
+    use tauri_plugin_dialog::{
+        DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
+    };
+    let approve = "退出并撤销授权";
+    let message = format!(
+        "将退出账号 {email} 并撤销当前设备的 VAND 授权密钥。\n\n撤销后原设备密钥立即失效，如需继续使用需重新授权。"
+    );
+    let dialog = window
+        .dialog()
+        .message(message)
+        .title("确认退出并撤销授权")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            "保留登录".into(),
+            approve.into(),
+            "取消".into(),
+        ));
+    #[cfg(desktop)]
+    let dialog = dialog.parent(window);
+    let (tx, rx) = oneshot::channel();
+    dialog.show_with_result(move |result| {
+        let _ = tx.send(matches!(result, MessageDialogResult::Custom(label) if label == approve));
+    });
+    rx.await.unwrap_or(false)
+}
+
 #[tauri::command]
-pub(crate) async fn vand_logout() -> Result<(), String> {
+pub(crate) async fn vand_logout(window: tauri::WebviewWindow) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("VandWindowError: logout must be initiated from the main window".to_string());
+    }
     let (session_id, credential) = {
-        let mut state = AUTH.lock();
-        if let Some(attempt) = state.attempt.take() {
-            let _ = attempt.cancel.send(true);
-        }
+        let state = AUTH.lock();
         let Some(session) = state.session.as_ref() else {
+            drop(state);
+            let mut state = AUTH.lock();
+            if let Some(attempt) = state.attempt.take() {
+                let _ = attempt.cancel.send(true);
+            }
             remove_credential()?;
-            return Ok(());
+            return Ok(true);
         };
         (
             session.id,
@@ -619,6 +651,24 @@ pub(crate) async fn vand_logout() -> Result<(), String> {
             },
         )
     };
+
+    if !confirm_logout(&window, &credential.profile.email).await {
+        return Ok(false);
+    }
+
+    {
+        let mut state = AUTH.lock();
+        if let Some(attempt) = state.attempt.take() {
+            let _ = attempt.cancel.send(true);
+        }
+        if !state
+            .session
+            .as_ref()
+            .is_some_and(|session| session.id == session_id)
+        {
+            return Ok(true);
+        }
+    }
 
     let client = http_client()?;
     let response = client
@@ -642,7 +692,7 @@ pub(crate) async fn vand_logout() -> Result<(), String> {
             remove_credential()?;
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 #[tauri::command]

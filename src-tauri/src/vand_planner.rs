@@ -205,16 +205,102 @@ fn parse_plan(text: &str) -> Result<Vec<PlannedAssignment>, String> {
     Ok(plan)
 }
 
+async fn confirm_team_plan(
+    window: &tauri::WebviewWindow,
+    goal: &str,
+    model: &str,
+    group_label: &str,
+    locale: &str,
+) -> bool {
+    use tauri_plugin_dialog::{
+        DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
+    };
+    let compact = goal.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut excerpt: String = compact.chars().take(110).collect();
+    if excerpt.len() < compact.len() {
+        excerpt.push('…');
+    }
+    let lang = locale.to_ascii_lowercase();
+    let (title, message, back, approve, cancel) = if lang.starts_with("en") {
+        (
+            "Confirm AI team planner charge",
+            format!("Send one paid text request to Vand to draft team assignments.\n\nGroup  {group_label}\nModel  {model}\nGoal excerpt  {excerpt}\n\nThis request is billed separately by Vand even if you discard the draft."),
+            "Back to form",
+            "Pay and draft",
+            "Cancel",
+        )
+    } else if lang.starts_with("ko") {
+        (
+            "AI 팀 분배 요금 확인",
+            format!("팀 작업 분배 초안을 생성하기 위해 Vand에 유료 텍스트 요청 1건을 보냅니다.\n\n그룹  {group_label}\n모델  {model}\n목표 일부  {excerpt}\n\n초안을 사용하지 않아도 별도 요금이 부과됩니다."),
+            "양식으로 돌아가기",
+            "결제하고 생성",
+            "취소",
+        )
+    } else {
+        (
+            "确认智能分工费用",
+            format!("向 Vand 发送一次付费文字请求，生成多 Agent 分工草案。\n\n分组  {group_label}\n模型  {model}\n目标摘要  {excerpt}\n\n此步骤按所选模型和分组单独计费，弃用草案也会计费。"),
+            "返回编辑",
+            "付费并生成",
+            "取消",
+        )
+    };
+    let dialog = window
+        .dialog()
+        .message(message)
+        .title(title)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            back.into(),
+            approve.into(),
+            cancel.into(),
+        ));
+    #[cfg(desktop)]
+    let dialog = dialog.parent(window);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    dialog.show_with_result(move |result| {
+        let _ = tx.send(matches!(result, MessageDialogResult::Custom(label) if label == approve));
+    });
+    rx.await.unwrap_or(false)
+}
+
 #[tauri::command]
 pub(crate) async fn vand_team_plan(
+    window: tauri::WebviewWindow,
     goal: String,
     model: String,
     provider: String,
     email: String,
     locale: String,
 ) -> Result<Vec<PlannedAssignment>, String> {
+    if window.label() != "main" {
+        return Err("VandWindowError: planner must be started from the main window".into());
+    }
     let group = selected_group(&provider)?;
     let payload = request_body(&goal, &model, &locale)?;
+    let (_, session_id) = crate::vand::current_credential()?;
+    let profile = crate::vand::vand_profile()?
+        .filter(|profile| {
+            profile.email == email && group.is_none_or(|id| profile.group_ids.contains(&id))
+        })
+        .ok_or_else(|| "VandUnauthorized: desktop authorization changed".to_string())?;
+    let group_label = match group {
+        Some(id) => profile
+            .group_ids
+            .iter()
+            .position(|gid| *gid == id)
+            .and_then(|idx| profile.group_names.get(idx))
+            .map(|name| format!("{name} (#{id})"))
+            .unwrap_or_else(|| format!("#{id}")),
+        None => "auto".to_string(),
+    };
+    if !confirm_team_plan(&window, &goal, &model, &group_label, &locale).await {
+        return Err("VandCancelled: planner request cancelled".into());
+    }
+    if crate::vand::current_credential()?.1 != session_id {
+        return Err("VandUnauthorized: desktop authorization changed".into());
+    }
     let response = crate::vand::team_plan_response(&email, group, &payload).await?;
     let body = read_response(response).await?;
     if !crate::vand::vand_profile()?.is_some_and(|profile| {

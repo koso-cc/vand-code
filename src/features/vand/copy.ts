@@ -55,6 +55,16 @@ const zh = {
   groupSummaryOnly: "旧版授权仅保存了分组摘要。重新授权后可查看完整分组。",
   reauthorizeNotice: "继续将撤销此设备原授权，并在浏览器中重新确认账号与分组。完成后应用将重新载入。",
   confirmReauthorize: "撤销并重新授权",
+  managedCodexTitle: "V& Code 托管的 Codex 引擎",
+  managedCodexDesc: "V& Code 内置并托管 Codex 运行时，所有请求通过已授权的 VAND 设备密钥路由，不使用外部自定义渠道配置。",
+  managedCodexGateway: "模型网关",
+  managedCodexRouting: "模型与计费分组",
+  managedCodexRoutingHint: "请在对话输入框下方选择模型与计费分组，或在侧栏底部「我的账户」管理设备授权分组。",
+  managedCodexRuntime: "配套运行时",
+  managedCodexRuntimeHint: "内置 Codex 运行时与隔离的 CODEX_HOME，仅面向本机项目。",
+  webLockedTitle: "等待桌面端登录 V& Code",
+  webLockedDesc: "为保护本机项目与授权，请先在桌面端登录 VAND.APP 账号后再使用远程访问。",
+  webReadOnlyBadge: "远程只读账户状态",
 };
 const en: typeof zh = {
   browserFailed: "Check your default browser settings and try again.",
@@ -112,6 +122,16 @@ const en: typeof zh = {
   groupSummaryOnly: "This older authorization only stores a group summary. Authorize again to see all groups.",
   reauthorizeNotice: "Continuing revokes this device's existing authorization. Confirm your account and groups again in your browser. The app will reload when complete.",
   confirmReauthorize: "Revoke and authorize again",
+  managedCodexTitle: "V& Code Managed Codex Engine",
+  managedCodexDesc: "V& Code bundles and manages the Codex runtime. All turns route through your authorized VAND device key instead of external provider configs.",
+  managedCodexGateway: "Model gateway",
+  managedCodexRouting: "Models & billing groups",
+  managedCodexRoutingHint: "Choose models and billing groups below the chat composer, or manage authorized groups in My Account at the bottom of the sidebar.",
+  managedCodexRuntime: "Bundled runtime",
+  managedCodexRuntimeHint: "Uses the packaged Codex runtime and isolated CODEX_HOME for local workspaces.",
+  webLockedTitle: "Sign in on the desktop host",
+  webLockedDesc: "To protect local projects and credentials, sign in to V& Code on the desktop computer before using remote access.",
+  webReadOnlyBadge: "Remote read-only account",
 };
 const ko: typeof zh = {
   browserFailed: "시스템 기본 브라우저 설정을 확인하고 다시 시도하세요.",
@@ -169,6 +189,16 @@ const ko: typeof zh = {
   groupSummaryOnly: "이전 인증에는 그룹 요약만 저장되어 있습니다. 모든 그룹을 보려면 다시 인증하세요.",
   reauthorizeNotice: "계속하면 이 기기의 기존 인증이 취소됩니다. 브라우저에서 계정과 그룹을 다시 확인하세요. 완료되면 앱이 새로고침됩니다.",
   confirmReauthorize: "취소 후 다시 인증",
+  managedCodexTitle: "V& Code 관리형 Codex 엔진",
+  managedCodexDesc: "V& Code는 번들된 Codex 런타임을 관리합니다. 모든 요청은 외부 공급자 설정 대신 승인된 VAND 기기 키로 라우팅됩니다.",
+  managedCodexGateway: "모델 게이트웨이",
+  managedCodexRouting: "모델 및 결제 그룹",
+  managedCodexRoutingHint: "채팅 입력창 아래에서 모델과 결제 그룹을 선택하거나 사이드바 하단의 내 계정에서 승인된 그룹을 관리하세요.",
+  managedCodexRuntime: "번들 런타임",
+  managedCodexRuntimeHint: "로컬 프로젝트 전용 격리 CODEX_HOME 및 번들 Codex 런타임을 사용합니다.",
+  webLockedTitle: "데스크톱에서 V& Code 로그인 필요",
+  webLockedDesc: "로컬 프로젝트와 인증을 보호하기 위해 원격 접속 전 데스크톱 앱에서 VAND.APP 계정으로 로그인하세요.",
+  webReadOnlyBadge: "원격 읽기 전용 계정",
 };
 for (const [language, labels] of Object.entries({ zh, en, ko })) {
   i18n.addResourceBundle(language, "vand", labels, true, true);

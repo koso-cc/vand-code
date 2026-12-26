@@ -14,7 +14,7 @@ const SENSITIVE_FILE_NAME = /^(?:\.env(?:\..*)?|auth\.json|(?:credentials?|secre
 
 export type SearchMode = "content" | "symbol";
 type HitKind = "match" | "definition" | "referenceCandidate";
-export type ProjectHit = { relative: string; line: number; kind: HitKind };
+export type ProjectHit = { relative: string; line: number; kind: HitKind; preview?: string };
 
 export function validSearchQuery(mode: SearchMode, query: string) {
   if (!query || query.length > MAX_SEARCH_QUERY || /[\u0000-\u001f\u007f]/.test(query)) return false;

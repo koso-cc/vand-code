@@ -168,7 +168,7 @@ pub(crate) async fn vand_team_tree(
     }).await.map_err(|_| "checkout")?
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, unix))]
 mod changes;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -221,6 +221,83 @@ pub(crate) async fn vand_team_apply(
     .await
 }
 
+fn is_vand_branch(branch: &str) -> bool {
+    branch
+        .strip_prefix("vand-")
+        .is_some_and(|suffix| suffix.len() == 16 && suffix.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+#[tauri::command]
+pub(crate) async fn vand_team_cleanup(
+    state: tauri::State<'_, crate::AppState>,
+    workspace: String,
+    email: String,
+    branches: Vec<String>,
+) -> Result<Vec<String>> {
+    if branches.is_empty() || branches.len() > 8 || branches.iter().any(|b| !is_vand_branch(b)) {
+        return Err("branch");
+    }
+    let db = state.db.clone();
+    let processes = state.processes.clone();
+    tokio::task::spawn_blocking(move || {
+        authorize(&email)?;
+        let home = crate::paths::app_home();
+        let (repo, base) = inspect(Path::new(&workspace), &home)?;
+        let worktrees_dir = PathBuf::from(&base.directory);
+        let parent: String = db
+            .read()
+            .query_row(
+                "SELECT id FROM workspaces WHERE path=?1 AND kind IS NULL AND (meta IS NULL OR json_type(meta,'$.wsl') IS NULL)",
+                [&workspace],
+                |row| row.get(0),
+            )
+            .map_err(|_| "repository")?;
+        if processes.active_run_count() > 0 {
+            return Err("busy");
+        }
+        let mut cleaned = Vec::new();
+        for branch in branches {
+            let target = worktrees_dir.join(&branch);
+            let target_str = target.to_str().ok_or("location")?;
+            let registered_id: Option<String> = db
+                .read()
+                .query_row(
+                    "SELECT id FROM workspaces WHERE path=?1 AND parent_id=?2 AND kind='worktree' AND json_extract(meta,'$.worktree.branch')=?3",
+                    rusqlite::params![target_str, parent, branch],
+                    |row| row.get(0),
+                )
+                .ok();
+            if registered_id.is_none() && !target.exists() {
+                continue;
+            }
+            if target.exists() {
+                local(&target)?;
+                if std::fs::remove_dir_all(&target).is_err() {
+                    return Err("io");
+                }
+            }
+            if let Ok(wt) = repo.find_worktree(&branch) {
+                let mut opts = git2::WorktreePruneOptions::new();
+                opts.valid(true).working_tree(true);
+                let _ = wt.prune(Some(&mut opts));
+            }
+            if let Ok(mut git_branch) = repo.find_branch(&branch, git2::BranchType::Local) {
+                let _ = git_branch.delete();
+            }
+            if let Some(ws_id) = registered_id {
+                let _ = db
+                    .0
+                    .lock()
+                    .execute("DELETE FROM workspaces WHERE id=?1 AND parent_id=?2 AND kind='worktree'", rusqlite::params![ws_id, parent]);
+            }
+            cleaned.push(branch);
+        }
+        Ok(cleaned)
+    })
+    .await
+    .map_err(|_| "io")?
+}
+
 async fn team_changes(
     state: tauri::State<'_, crate::AppState>,
     workspace: String,
@@ -230,7 +307,7 @@ async fn team_changes(
     destination: Option<String>,
     token: Option<String>,
 ) -> Result<Preview> {
-    #[cfg(windows)]
+    #[cfg(any(windows, unix))]
     {
         let db = state.db.clone();
         tokio::task::spawn_blocking(move || {
@@ -247,7 +324,7 @@ async fn team_changes(
         .await
         .map_err(|_| "io")?
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, unix)))]
     {
         let _ = (
             state,

@@ -35,14 +35,14 @@ describe("creative boards",()=>{
     const r:Request={kind:"music",prompt:"mock",group:15,model:"suno-v6",audioOptions:{instrumental:true},references:[]};
     expect(await s.submit(b.id,music.id,{...r,group:12},"")).toBe(false);
     const tracks=["one","two"].map(id=>({id,bytes:100,mime:"audio/mpeg"}));
-    native.mockResolvedValueOnce({taskId:"job_1"}).mockResolvedValueOnce({status:"completed",asset:tracks[0],tracks});
+    native.mockResolvedValueOnce("permit-music").mockResolvedValueOnce({taskId:"job_1"}).mockResolvedValueOnce({status:"completed",asset:tracks[0],tracks});
     await s.submit(b.id,music.id,r,"fee");
     const resume=createStudio("a@local","A");
     await resume.poll(resume.lib().jobs[0]);
     const done=createStudio("a@local","A");
     done.tick();
     expect(done.lib().jobs[0].tracks).toEqual(tracks);
-    expect(native.mock.calls.map(c=>c[0])).toEqual(["vand_media_submit","vand_media_poll"]);
+    expect(native.mock.calls.map(c=>c[0])).toEqual(["vand_media_approve","vand_media_submit","vand_media_poll"]);
   });
   it("frames local binary captures using the UTF-8 byte count",()=>{
     const packet=capturePacket("文@x",new Uint8Array([12,56]));
@@ -75,41 +75,47 @@ describe("creative boards",()=>{
   });
   it("blocks repeated clicks and resumes by GET only with the same account",async()=>{
     const a=createStudio("a@local","A"),b=a.lib().boards[0];
-    native.mockResolvedValueOnce({taskId:"task-1"});
+    native.mockResolvedValueOnce("permit-1").mockResolvedValueOnce({taskId:"task-1"});
     const submit=()=>a.submit(b.id,b.nodes[1].id,req,"fee");
     await Promise.all([submit(),submit()]);
-    expect(native).toHaveBeenCalledTimes(1);
-    expect(native).toHaveBeenCalledWith("vand_media_submit",{email:"a@local",request:req});
+    expect(native.mock.calls.filter(([cmd])=>cmd==="vand_media_submit")).toHaveLength(1);
+    expect(native).toHaveBeenCalledWith("vand_media_submit",{email:"a@local",request:req,approvalToken:"permit-1"});
     expect(createStudio("b@local","B").lib().jobs).toHaveLength(0);
     const resumed=createStudio("a@local","C");
     native.mockResolvedValueOnce({status:"completed",asset:{id:"asset-id",mime:"image/png",bytes:24}});
     const job=resumed.lib().jobs[0];
     await Promise.all([resumed.poll(job),resumed.poll(job)]);
-    expect(native).toHaveBeenCalledTimes(2);
+    expect(native.mock.calls.filter(([cmd])=>cmd==="vand_media_poll")).toHaveLength(1);
     expect(native).toHaveBeenLastCalledWith("vand_media_poll",{email:"a@local",kind:"image",taskId:"task-1"});
     const lib=createStudio("a@local","A").lib();
     expect(inputs(lib.boards[0],lib.boards[0].nodes[2],lib.jobs).references).toEqual(["asset-id"]);
   });
   it("preserves an interrupted submission without resending a paid request",async()=>{
     const s=createStudio("a@local","new"), b=s.lib().boards[0];
-    native.mockRejectedValueOnce("media_submit_uncertain");
+    let rejectSubmit!:(reason?:unknown)=>void;
+    native.mockImplementation((cmd:string)=>cmd==="vand_media_approve"
+      ? Promise.resolve("permit-2")
+      : new Promise((_,reject)=>{rejectSubmit=reject}));
     const promise=s.submit(b.id,b.nodes[1].id,req,"fee");
+    await vi.waitFor(()=>expect(s.lib().jobs).toHaveLength(1));
     const restart=createStudio("a@local","new");
     expect(restart.lib().jobs[0].status).toBe("uncertain");
+    rejectSubmit("media_submit_uncertain");
     await promise;
     expect(s.lib().jobs[0].status).toBe("uncertain");
-    restart.tick();s.tick();expect(native).toHaveBeenCalledTimes(1);
+    restart.tick();s.tick();expect(native.mock.calls.filter(([cmd])=>cmd==="vand_media_submit")).toHaveLength(1);
   });
   it("will not send if the preflight journal cannot be written",async()=>{
     const s=createStudio("a@local","new"), b=s.lib().boards[0];
+    native.mockResolvedValueOnce("permit-3");
     vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw Error("full")});
     expect(await s.submit(b.id,b.nodes[1].id,req,"fee")).toBe(false);
-    expect(native).not.toHaveBeenCalled();
+    expect(native.mock.calls.filter(([cmd])=>cmd==="vand_media_submit")).toHaveLength(0);
     expect(s.lib().jobs).toHaveLength(0);
   });
   it("keeps pending jobs after an outage, with a safe expiry state",async()=>{
     const s=createStudio("a@local","new"),b=s.lib().boards[0];
-    native.mockResolvedValueOnce({taskId:"job"}).mockRejectedValueOnce("network").mockResolvedValueOnce({status:"expired"});
+    native.mockResolvedValueOnce("permit-4").mockResolvedValueOnce({taskId:"job"}).mockRejectedValueOnce("network").mockResolvedValueOnce({status:"expired"});
     await s.submit(b.id,b.nodes[1].id,req,"fee");
     await s.poll(s.lib().jobs[0]);
     expect(s.state.getState().offline).toHaveLength(1);

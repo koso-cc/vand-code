@@ -131,13 +131,19 @@ export function Batch(props: BatchProps) {
     const controller = new AbortController();
     active.current = controller;
     const costs = review.items.map(item => `${item.amount === undefined ? t("unknown") : t("estimated", { amount: money(item.amount) })} ${t("estimateNotice")}`);
-    setProgress({ status: "running", completed: 0 });
     let completed = 0;
     try {
+      const approvalToken = await studio.approve(review.items.map(item => item.request), i18n.language);
+      if (!approvalToken || controller.signal.aborted || !mounted.current) return;
+      if (readCurrentPlan()?.signature !== review.signature) {
+        setStale(true);
+        return;
+      }
+      setProgress({ status: "running", completed: 0 });
       const result = await runBatch(studio, review, readCurrentPlan, costs, controller.signal, count => {
         completed = count;
         if (mounted.current) setProgress({ status: "running", completed });
-      });
+      }, approvalToken);
       if (mounted.current) setProgress(result);
     } catch {
       if (mounted.current) setProgress({ status: "uncertain", completed });

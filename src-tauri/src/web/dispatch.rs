@@ -672,8 +672,63 @@ fn desktop_only_refusal(cmd: &str) -> Option<String> {
             | "set_pi_workspace_trust"
             | "get_omp_workspace_extensions"
             | "set_omp_workspace_extensions"
+            | "vand_login"
+            | "vand_cancel_login"
+            | "vand_can_restore"
+            | "vand_restore"
+            | "vand_logout"
+            | "vand_usage"
+            | "vand_diagnose"
+            | "vand_feedback_context"
+            | "vand_submit_feedback"
+            | "vand_take_panic_marker"
+            | "vand_director_plan"
+            | "vand_media_approve"
+            | "vand_media_submit"
+            | "vand_media_poll"
+            | "vand_media_import"
+            | "vand_media_voices"
+            | "vand_media_speech"
+            | "vand_media_capture"
+            | "vand_media_read"
+            | "vand_media_export"
+            | "vand_media_save_to_workspace"
+            | "vand_media_import_workspace_file"
+            | "vand_canvas_load"
+            | "vand_canvas_save"
+            | "vand_movie_start"
+            | "vand_movie_write"
+            | "vand_movie_finish"
+            | "vand_team_base"
+            | "vand_team_tree"
+            | "vand_team_preview"
+            | "vand_team_apply"
+            | "vand_team_cleanup"
+            | "vand_team_plan"
+            | "vand_review_list"
+            | "vand_review_diff"
+            | "vand_review_decide"
+            | "vand_review_checkpoint"
     )
     .then(|| format!("{DESKTOP_ONLY_PREFIX}{cmd} is only available on the desktop"))
+}
+
+/// In V& Code mode (once `vand_code::initialize` has run on desktop startup),
+/// remote clients may only invoke bridge commands while the desktop host has an
+/// active signed-in VAND session. This prevents an unauthenticated lock screen
+/// from leaving terminal or workspace file commands reachable over LAN/relay.
+fn ensure_vand_host_authorized() -> Result<(), String> {
+    ensure_vand_host_authorized_with(
+        crate::engine::vand_code::home().is_some(),
+        crate::vand::vand_profile().ok().flatten().is_some(),
+    )
+}
+
+fn ensure_vand_host_authorized_with(vand_managed: bool, signed_in: bool) -> Result<(), String> {
+    if vand_managed && !signed_in {
+        return Err("VandUnauthorized: desktop host is not signed in to V& Code".to_string());
+    }
+    Ok(())
 }
 
 /// Remote sends never mount the computer-use driver: screen capture and input
@@ -716,7 +771,27 @@ pub(super) async fn dispatch(
     if let Some(refusal) = desktop_only_refusal(cmd) {
         return Err(refusal);
     }
+    ensure_vand_host_authorized()?;
     match cmd {
+        // V& Code read-only account & catalog projection for remote web clients
+        "vand_profile" => ser(crate::vand::vand_profile()),
+        "vand_models" => ser(crate::vand::vand_models().await),
+        "vand_plaza" => ser(crate::vand::vand_plaza().await),
+        "vand_search_code" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct VandSearchCodeArgs {
+                path: String,
+                query: String,
+                mode: String,
+                limit: Option<usize>,
+            }
+            let a: VandSearchCodeArgs = parse_args(&raw)?;
+            ser(
+                crate::files::vand_search_code(app.state(), a.path, a.query, a.mode, a.limit)
+                    .await,
+            )
+        }
         // config
         "get_cli_config" => ser(crate::config::get_cli_config()),
         "upsert_provider" => {
@@ -1711,5 +1786,34 @@ mod tests {
     fn remote_sends_never_mount_the_computer_use_driver() {
         assert_eq!(remote_computer_use(Some(true)), None);
         assert_eq!(remote_computer_use(None), None);
+    }
+
+    #[test]
+    fn vand_host_guard_blocks_remote_commands_when_desktop_is_signed_out() {
+        assert!(ensure_vand_host_authorized_with(false, false).is_ok());
+        assert!(ensure_vand_host_authorized_with(true, true).is_ok());
+        let err = ensure_vand_host_authorized_with(true, false).unwrap_err();
+        assert!(err.starts_with("VandUnauthorized:"), "{err}");
+    }
+
+    #[test]
+    fn vand_paid_and_account_mutation_commands_stay_desktop_only() {
+        for cmd in [
+            "vand_login",
+            "vand_logout",
+            "vand_usage",
+            "vand_media_approve",
+            "vand_media_submit",
+            "vand_director_plan",
+            "vand_team_plan",
+            "vand_team_apply",
+            "vand_review_decide",
+        ] {
+            let err = desktop_only_refusal(cmd).unwrap_or_else(|| panic!("{cmd} must be refused"));
+            assert!(err.starts_with(DESKTOP_ONLY_PREFIX), "{err}");
+        }
+        for cmd in ["vand_profile", "vand_models", "vand_plaza"] {
+            assert!(desktop_only_refusal(cmd).is_none(), "{cmd}");
+        }
     }
 }

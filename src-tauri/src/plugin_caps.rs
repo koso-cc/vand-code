@@ -37,12 +37,15 @@
 //! (lib.rs window-destroyed hook).
 
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 #[cfg(windows)]
 use std::sync::Arc;
 use std::sync::LazyLock;
 use std::time::Duration;
 use tauri::Manager;
+use tauri_plugin_dialog::{
+    DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
+};
 
 use parking_lot::Mutex;
 
@@ -231,6 +234,55 @@ fn plugin_agent_run_id(plugin_id: &str, request_id: Option<&str>) -> Result<Stri
     Ok(format!("pa-{plugin_id}-{request_id}"))
 }
 
+static APPROVED_VAND_PLUGIN_AGENTS: LazyLock<Mutex<HashSet<(uuid::Uuid, String)>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+async fn ensure_vand_plugin_agent_approved(
+    app: &tauri::AppHandle,
+    plugin_id: &str,
+    workspace_path: &str,
+) -> Result<(), String> {
+    let (_, session_id) = crate::vand::current_credential()?;
+    {
+        let approved = APPROVED_VAND_PLUGIN_AGENTS.lock();
+        if approved.contains(&(session_id, plugin_id.to_string())) {
+            return Ok(());
+        }
+    }
+    let approve = "允许本次会话调用";
+    let message = format!(
+        "插件 \"{plugin_id}\" 请求使用当前 VAND 账号启动计费 Codex 代理任务。\n\n工作区：{workspace_path}\n\n仅在信任该插件时允许；本次登录会话内不再重复询问该插件。"
+    );
+    let mut dialog = app
+        .dialog()
+        .message(message)
+        .title("确认插件使用 VAND 计费引擎")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            "拒绝".into(),
+            approve.into(),
+            "取消".into(),
+        ));
+    #[cfg(desktop)]
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.parent(&window);
+    }
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    dialog.show_with_result(move |result| {
+        let _ = tx.send(matches!(result, MessageDialogResult::Custom(label) if label == approve));
+    });
+    if !rx.await.unwrap_or(false) {
+        return Err(format!("{plugin_id}: VAND agent launch cancelled by user"));
+    }
+    if crate::vand::current_credential()?.1 != session_id {
+        return Err(format!("{plugin_id}: VAND authorization changed"));
+    }
+    let mut approved = APPROVED_VAND_PLUGIN_AGENTS.lock();
+    approved.retain(|(sid, _)| *sid == session_id);
+    approved.insert((session_id, plugin_id.to_string()));
+    Ok(())
+}
+
 /// 插件 agent 轮次（manifest 权限 `agent`）：经宿主引擎管线拉起一个 agent
 /// 进程——渠道注入、事件流、进程注册与聊天发送完全同构。事件走独立的
 /// `plugin-agent://event` 流；桌面专属，与 exec 系列一样不进 web dispatch。
@@ -249,6 +301,9 @@ pub(crate) async fn plugin_agent_start(
 ) -> Result<crate::engine::SendResult, String> {
     let grants = load_grants(&plugin_id)?;
     require_agent_grant(&grants, &plugin_id)?;
+    if crate::engine::vand_code::manages(&engine) {
+        ensure_vand_plugin_agent_approved(&app, &plugin_id, &workspace_path).await?;
+    }
     let state = app.state::<crate::AppState>();
     // run id 内嵌插件 id（pa-<id>-<32hex>）：前端按此前缀把事件路由回
     // 属主插件；字符集 [A-Za-z0-9-_]、长度 ≤128 由插件 id 自身约束保证。

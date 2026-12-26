@@ -126,8 +126,12 @@ export function AccountCenter({ profile, onProfileChange }: {
     changeAction("revoking");
     let failureMessage = "revocationFailed";
     try {
-      await invoke("vand_logout");
+      const revoked = await invoke<boolean | undefined>("vand_logout");
       if (!mounted.current || turn !== revision.current) return;
+      if (revoked === false) {
+        setReauthConfirm(false);
+        return;
+      }
       setInvalid(true);
       setUsage(undefined);
       if (hasRunningTasks()) {
@@ -187,8 +191,13 @@ export function AccountCenter({ profile, onProfileChange }: {
     setBusy(false);
     changeAction("logout");
     try {
-      await invoke("vand_logout");
-      if (mounted.current) onProfileChange(null);
+      const revoked = await invoke<boolean | undefined>("vand_logout");
+      if (!mounted.current) return;
+      if (revoked === false) {
+        setConfirm(false);
+        return;
+      }
+      onProfileChange(null);
     } catch {
       if (mounted.current) {
         setAuthError("revocationFailed");

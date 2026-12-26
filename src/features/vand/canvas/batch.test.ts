@@ -290,7 +290,7 @@ describe("sequential batch execution", () => {
     const { studio, plan, controller } = context;
     const completed = vi.fn();
     native.mockResolvedValueOnce({ taskId: "first" }).mockResolvedValueOnce({ taskId: "second" });
-    const pending = runBatch(studio, plan, context.currentPlan, context.costs, controller.signal, completed);
+    const pending = runBatch(studio, plan, context.currentPlan, context.costs, controller.signal, completed, "test-batch-permit");
     await flush();
     expect(native).toHaveBeenCalledTimes(1);
     expect(studio.lib().boards[0].nodes).toHaveLength(2);
@@ -309,7 +309,7 @@ describe("sequential batch execution", () => {
   it.each(["media_submit_uncertain", "media_invalid_request"])("stops after failed or unconfirmed POST %s with no retry", async error => {
     const context = execution();
     native.mockRejectedValueOnce(error);
-    const result = await runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn());
+    const result = await runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit");
     expect(result).toEqual({ status: error.includes("uncertain") ? "uncertain" : "failed", completed: 0 });
     expect(native).toHaveBeenCalledTimes(1);
     expect(context.studio.lib().boards[0].nodes).toHaveLength(2);
@@ -318,7 +318,7 @@ describe("sequential batch execution", () => {
   it.each(["failed", "expired", "uncertain"] as const)("stops on later job status %s", async status => {
     const context = execution();
     native.mockResolvedValueOnce({ taskId: "first" });
-    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn());
+    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit");
     await flush();
     finishJob(context.studio, 0, { status, asset: undefined });
     expect((await result).status).toBe(status === "uncertain" ? "uncertain" : "failed");
@@ -328,7 +328,7 @@ describe("sequential batch execution", () => {
   it("stops when polling becomes offline without triggering a poll or retry", async () => {
     const context = execution();
     native.mockResolvedValueOnce({ taskId: "first" });
-    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn());
+    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit");
     await flush();
     context.studio.state.setState({ offline: [context.studio.lib().jobs[0].id] });
     expect((await result).status).toBe("uncertain");
@@ -338,7 +338,7 @@ describe("sequential batch execution", () => {
   it("blocks sending if the confirmed inputs changed", async () => {
     const context = execution();
     context.draft.prompts[0] = "changed";
-    expect((await runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn())).status).toBe("runChanged");
+    expect((await runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit")).status).toBe("runChanged");
     expect(native).not.toHaveBeenCalled();
     expect(context.studio.lib().boards[0].nodes).toHaveLength(1);
   });
@@ -346,7 +346,7 @@ describe("sequential batch execution", () => {
   it("checks changed prices before sending the next item", async () => {
     const context = execution();
     native.mockResolvedValueOnce({ taskId: "first" });
-    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn());
+    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit");
     await flush();
     context.groups[0].models[0].pricing!.rate = 2;
     finishJob(context.studio);
@@ -357,7 +357,7 @@ describe("sequential batch execution", () => {
   it("blocks a pre-aborted batch before creating nodes", async () => {
     const context = execution();
     context.controller.abort();
-    expect(await runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn()))
+    expect(await runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit"))
       .toEqual({ status: "stopped", completed: 0 });
     expect(context.studio.lib().boards[0].nodes).toHaveLength(1);
     expect(native).not.toHaveBeenCalled();
@@ -367,7 +367,7 @@ describe("sequential batch execution", () => {
     const context = execution();
     let accepted!: (value: { taskId: string }) => void;
     native.mockImplementationOnce(() => new Promise(resolve => { accepted = resolve; }));
-    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn());
+    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit");
     context.controller.abort();
     accepted({ taskId: "first" });
     expect((await result).status).toBe("stopped");
@@ -379,7 +379,7 @@ describe("sequential batch execution", () => {
     const context = execution();
     const subscribe = vi.spyOn(context.studio.state, "subscribe");
     native.mockResolvedValueOnce({ taskId: "first" });
-    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn());
+    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit");
     await flush();
     context.controller.abort();
     expect((await result).status).toBe("stopped");
@@ -392,7 +392,7 @@ describe("sequential batch execution", () => {
   it("stops when the active board changes", async () => {
     const context = execution();
     native.mockResolvedValueOnce({ taskId: "first" });
-    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn());
+    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit");
     await flush();
     const board: Board = { id: "other", name: "Other", nodes: [], edges: [] };
     context.studio.save({ ...context.studio.lib(), current: board.id, boards: [...context.studio.lib().boards, board] });
@@ -403,8 +403,8 @@ describe("sequential batch execution", () => {
   it("refuses overlapping batches for the same studio", async () => {
     const context = execution();
     native.mockResolvedValueOnce({ taskId: "first" });
-    const first = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn());
-    expect((await runBatch(context.studio, context.plan, context.currentPlan, context.costs, new AbortController().signal, vi.fn())).status).toBe("busy");
+    const first = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit");
+    expect((await runBatch(context.studio, context.plan, context.currentPlan, context.costs, new AbortController().signal, vi.fn(), "test-batch-permit")).status).toBe("busy");
     context.controller.abort();
     await first;
     expect(native).toHaveBeenCalledTimes(1);
@@ -413,7 +413,7 @@ describe("sequential batch execution", () => {
   it("never submits if saving the new result node fails", async () => {
     const context = execution();
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw Error("disk full"); });
-    expect((await runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn())).status).toBe("storage");
+    expect((await runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit")).status).toBe("storage");
     expect(native).not.toHaveBeenCalled();
     expect(context.studio.lib().boards[0].nodes).toHaveLength(1);
   });
@@ -423,7 +423,7 @@ describe("sequential batch execution", () => {
     const unsubscribe = context.studio.state.subscribe(state => {
       if (state.lib.boards[0].nodes.length > 1) context.controller.abort();
     });
-    const result = await runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn());
+    const result = await runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit");
     unsubscribe();
     expect(result.status).toBe("stopped");
     expect(context.studio.lib().boards[0].nodes).toHaveLength(1);
@@ -438,7 +438,7 @@ describe("sequential batch execution", () => {
       if (++writes === 2) throw Error("journal full");
       original.call(this, key, value);
     });
-    const result = await runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn());
+    const result = await runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit");
     expect(result.status).toBe("storage");
     expect(context.studio.lib().boards[0].nodes).toHaveLength(1);
     expect(context.studio.lib().jobs).toHaveLength(0);
@@ -448,7 +448,7 @@ describe("sequential batch execution", () => {
   it("stops on an invalid completed response without creating a second task", async () => {
     const context = execution();
     native.mockResolvedValueOnce({ taskId: "first" });
-    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn());
+    const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit");
     await flush();
     finishJob(context.studio, 0, { asset: undefined });
     expect((await result).status).toBe("uncertain");
@@ -467,7 +467,7 @@ describe("sequential batch execution", () => {
     const plan = requiredPlan(context);
     context.studio.save({ ...context.studio.lib(), boards: [board] });
     native.mockResolvedValueOnce({ taskId: "first" });
-    const result = runBatch(context.studio, plan, () => plan, ["fee"], context.controller.signal, vi.fn());
+    const result = runBatch(context.studio, plan, () => plan, ["fee"], context.controller.signal, vi.fn(), "test-batch-permit");
     await flush();
     const live = context.studio.lib().boards[0];
     const output = live.nodes[live.nodes.length - 1];

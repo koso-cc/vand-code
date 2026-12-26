@@ -21,6 +21,8 @@ import {
 } from "@/components/base/dropdown/dropdown";
 import { type BranchInfo } from "@/lib/ipc";
 import { cx } from "@/utils/cx";
+import { useVandProfile } from "@/features/vand/VandAccount";
+import { requestOpenTaskReview, useVandPendingReviewCount } from "@/features/vand/review/review-bridge";
 import { useGitStore } from "./store";
 
 interface ChangesPanelHeaderProps {
@@ -61,6 +63,8 @@ export function ChangesPanelHeader({
   onToggleViewMode,
 }: ChangesPanelHeaderProps) {
   const { t } = useTranslation();
+  const vandProfile = useVandProfile();
+  const pendingReviewCount = useVandPendingReviewCount(workspacePath);
   const [branchOpen, setBranchOpen] = useState(false);
   const [creatingBranch, setCreatingBranch] = useState(false);
   const [newBranchName, setNewBranchName] = useState("");
@@ -104,6 +108,15 @@ export function ChangesPanelHeader({
           <span className="text-xs text-text-tertiary">
             ↑{ahead} ↓{behind}
           </span>
+        )}
+        {vandProfile && pendingReviewCount > 0 && (
+          <button
+            type="button"
+            onClick={() => requestOpenTaskReview(workspacePath)}
+            className="cursor-pointer rounded-full bg-status-blue-background px-2 py-0.5 text-caption-2-medium text-status-blue-text transition-opacity hover:opacity-85"
+          >
+            {t("vandReview:entry", { count: pendingReviewCount, defaultValue: `待审 ${pendingReviewCount}` })}
+          </button>
         )}
         <HeaderActions
           notRepo={notRepo}

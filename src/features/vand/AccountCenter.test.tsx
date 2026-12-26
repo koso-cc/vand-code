@@ -56,6 +56,7 @@ beforeEach(async () => {
   mocks.invoke.mockImplementation((command: string) => {
     if (command === "vand_usage") return Promise.resolve(usage);
     if (command === "vand_profile" || command === "vand_login") return Promise.resolve(profile);
+    if (command === "vand_logout") return Promise.resolve(true);
     if (command === "vand_diagnose") return Promise.resolve({ site: true, gateway: false, authorized: null });
     return Promise.resolve(false);
   });

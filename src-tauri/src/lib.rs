@@ -232,10 +232,8 @@ pub fn run() {
             }
             // Initial history scan, non-blocking.
             history::scanner::spawn_scan(scan_db, scan_sink);
-            // DSH host autostart: adopt-or-spawn in the background only when
-            // the switch is on, the engine is enabled and `dsh` is installed
-            // (dsh_host::autostart_allowed) — otherwise port 3080 is not even
-            // probed. Failures are logged, never fatal to startup.
+            // DSH host autostart: skipped in vand-edition single-engine builds.
+            #[cfg(any(feature = "multi-engine", not(feature = "vand-edition")))]
             {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
@@ -398,6 +396,7 @@ pub fn run() {
             vand::feedback::vand_submit_feedback,
             vand::feedback::vand_take_panic_marker,
             vand::media::director::vand_director_plan,
+            vand::media::vand_media_approve,
             vand::media::vand_media_submit,
             vand::media::vand_media_poll,
             vand::media::vand_media_import,
@@ -406,6 +405,10 @@ pub fn run() {
             vand::media::vand_media_capture,
             vand::media::vand_media_read,
             vand::media::vand_media_export,
+            vand::media::vand_media_save_to_workspace,
+            vand::media::vand_media_import_workspace_file,
+            vand::media::canvas_db::vand_canvas_load,
+            vand::media::canvas_db::vand_canvas_save,
             vand::media::store::movie::vand_movie_start,
             vand::media::store::movie::vand_movie_write,
             vand::media::store::movie::vand_movie_finish,
@@ -414,6 +417,7 @@ pub fn run() {
             vand_team::vand_team_tree,
             vand_team::vand_team_preview,
             vand_team::vand_team_apply,
+            vand_team::vand_team_cleanup,
             vand_planner::vand_team_plan,
             vand_review::vand_review_list,
             vand_review::vand_review_diff,
@@ -604,6 +608,7 @@ pub fn run() {
             files::paste_clipboard_items,
             files::create_file,
             files::search_text,
+            files::vand_search_code,
             files::list_file_index,
             // composer `/` slash-command picker
             slash_commands::list_slash_commands,

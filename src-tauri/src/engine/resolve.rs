@@ -594,34 +594,44 @@ fn upgrade_executable_variant(path: PathBuf) -> PathBuf {
     }
 }
 
-/// The (program, leading args) a batch wrapper needs, or None for binaries
-/// CreateProcess can launch directly. Test-gated so the mapping is exercised
-/// on every platform.
+/// Resolve the absolute Windows PowerShell binary so launching a `.ps1` shim
+/// never falls back to a workspace-local `powershell.bat` / `powershell.exe`.
 #[cfg(any(windows, test))]
-fn windows_wrapper(bin: &str) -> Option<(&'static str, Vec<String>)> {
+fn absolute_windows_powershell() -> String {
+    let root = std::env::var_os("SystemRoot")
+        .or_else(|| std::env::var_os("SYSTEMROOT"))
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    root.join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The (program, leading args) a script wrapper needs, or None for executables
+/// and `.cmd`/`.bat` files that Rust's stdlib (`CreateProcess` + CVE-2024-24576
+/// batch escaping) spawns directly. Wrapping `.cmd`/`.bat` in `cmd /c` bypasses
+/// Rust's batch-argument escaping and reopens command-injection vectors (S8).
+#[cfg(any(windows, test))]
+fn windows_wrapper(bin: &str) -> Option<(String, Vec<String>)> {
     let trimmed = bin.trim();
     let lower = trimmed.to_ascii_lowercase();
-    if lower.ends_with(".cmd") || lower.ends_with(".bat") {
-        Some(("cmd", vec!["/c".to_string(), trimmed.to_string()]))
-    } else if lower.ends_with(".ps1") {
+    if lower.ends_with(".ps1") {
         Some((
-            "powershell",
-            vec![
-                "-NoProfile".to_string(),
-                "-ExecutionPolicy".to_string(),
-                "Bypass".to_string(),
-                "-File".to_string(),
-                trimmed.to_string(),
-            ],
+            absolute_windows_powershell(),
+            vec!["-NoProfile".to_string(), "-File".to_string(), trimmed.to_string()],
         ))
     } else {
         None
     }
 }
 
-/// A spawnable command for `bin`. On Windows, `.cmd`/`.bat` wrappers run via
-/// `cmd /c` and `.ps1` via `powershell -File`; everything else (and all of
-/// Unix) spawns directly. Args are appended by the caller afterwards.
+/// A spawnable command for `bin`. On Windows, `.ps1` runs via the absolute
+/// system `powershell.exe -NoProfile -File`; `.cmd`/`.bat` and native binaries
+/// (and all of Unix) spawn directly so Rust's stdlib handles batch escaping.
 pub(crate) fn command_for_binary(bin: &str) -> Command {
     #[cfg(windows)]
     if let Some((program, leading)) = windows_wrapper(bin) {
@@ -629,7 +639,7 @@ pub(crate) fn command_for_binary(bin: &str) -> Command {
         cmd.args(leading);
         return cmd;
     }
-    Command::new(bin)
+    Command::new(bin.trim())
 }
 
 // ── public resolution entry points ──────────────────────────────────────────
@@ -1018,27 +1028,18 @@ mod tests {
     }
 
     #[test]
-    fn windows_wrapper_maps_batch_and_ps1() {
-        let (program, leading) = windows_wrapper(r"C:\npm\claude.cmd").unwrap();
-        assert_eq!(program, "cmd");
-        assert_eq!(leading, vec!["/c", r"C:\npm\claude.cmd"]);
-
-        let (program, leading) = windows_wrapper(r"C:\npm\claude.BAT").unwrap();
-        assert_eq!(program, "cmd");
-        assert_eq!(leading[0], "/c");
+    fn windows_wrapper_spawns_batch_directly_and_uses_absolute_powershell_for_ps1() {
+        // S8: .cmd/.bat must spawn directly so Rust stdlib applies batch escaping.
+        assert!(windows_wrapper(r"C:\npm\claude.cmd").is_none());
+        assert!(windows_wrapper(r"C:\npm\claude.BAT").is_none());
 
         let (program, leading) = windows_wrapper(r"C:\npm\claude.ps1").unwrap();
-        assert_eq!(program, "powershell");
-        assert_eq!(
-            leading,
-            vec![
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                r"C:\npm\claude.ps1"
-            ]
+        assert!(
+            program.to_ascii_lowercase().ends_with(r"\system32\windowspowershell\v1.0\powershell.exe"),
+            "expected absolute powershell.exe path, got {program}"
         );
+        assert_eq!(leading, vec!["-NoProfile", "-File", r"C:\npm\claude.ps1"]);
+        assert!(!leading.iter().any(|arg| arg.eq_ignore_ascii_case("Bypass")));
 
         assert!(windows_wrapper(r"C:\npm\claude.exe").is_none());
         assert!(windows_wrapper("/usr/local/bin/claude").is_none());

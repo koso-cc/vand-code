@@ -180,6 +180,24 @@ pub struct SearchHit {
     pub line: usize,
     pub text: String,
 }
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VandCodeHit {
+    pub relative: String,
+    pub line: usize,
+    pub column: usize,
+    pub kind: &'static str,
+    pub preview: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VandCodeSearchResult {
+    pub results: Vec<VandCodeHit>,
+    pub total: usize,
+    pub limit_reached: bool,
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileIndexEntry {
@@ -1444,6 +1462,249 @@ pub async fn search_text(
         .await
         .map_err(|e| e.to_string())?
 }
+
+fn is_ident_char(ch: char) -> bool {
+    ch == '_' || ch == '$' || ch.is_alphanumeric()
+}
+
+fn classify_symbol_in_line(line: &str, needle: &str) -> Option<(usize, &'static str)> {
+    let mut first_ref: Option<usize> = None;
+    let mut search_from = 0usize;
+    while search_from <= line.len() {
+        let Some(rel_idx) = line[search_from..].find(needle) else {
+            break;
+        };
+        let start = search_from + rel_idx;
+        let end = start + needle.len();
+        search_from = end;
+        let prev_ok = line[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !is_ident_char(c));
+        let next_ok = line[end..].chars().next().is_none_or(|c| !is_ident_char(c));
+        if !prev_ok || !next_ok {
+            continue;
+        }
+        let col = line[..start].chars().count() + 1;
+        let prefix = line[..start].trim_start();
+        let mut stripped = prefix;
+        loop {
+            let next = stripped
+                .strip_prefix("export ")
+                .or_else(|| stripped.strip_prefix("default "))
+                .or_else(|| stripped.strip_prefix("declare "))
+                .or_else(|| stripped.strip_prefix("async "))
+                .or_else(|| stripped.strip_prefix("unsafe "))
+                .or_else(|| stripped.strip_prefix("abstract "))
+                .or_else(|| stripped.strip_prefix("public "))
+                .or_else(|| stripped.strip_prefix("private "))
+                .or_else(|| stripped.strip_prefix("protected "))
+                .or_else(|| stripped.strip_prefix("static "))
+                .or_else(|| stripped.strip_prefix("readonly "))
+                .or_else(|| stripped.strip_prefix("final "))
+                .or_else(|| stripped.strip_prefix("sealed "))
+                .or_else(|| stripped.strip_prefix("pub(crate) "))
+                .or_else(|| stripped.strip_prefix("pub(super) "))
+                .or_else(|| stripped.strip_prefix("pub(self) "))
+                .or_else(|| stripped.strip_prefix("pub "));
+            match next {
+                Some(rest) => stripped = rest.trim_start(),
+                None => break,
+            }
+        }
+        let stripped = stripped.strip_suffix("r#").unwrap_or(stripped);
+        let is_decl = matches!(
+            stripped.trim_end(),
+            "function"
+                | "function*"
+                | "const"
+                | "let"
+                | "var"
+                | "class"
+                | "interface"
+                | "type"
+                | "enum"
+                | "namespace"
+                | "struct"
+                | "trait"
+                | "mod"
+                | "def"
+                | "func"
+                | "fn"
+        );
+        if is_decl {
+            return Some((col, "definition"));
+        }
+        if first_ref.is_none() {
+            first_ref = Some(col);
+        }
+    }
+    first_ref.map(|col| (col, "referenceCandidate"))
+}
+
+fn centered_snippet(line: &str, col_1based: usize, max_chars: usize) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    if chars.len() <= max_chars {
+        return line.trim().to_string();
+    }
+    let idx = col_1based.saturating_sub(1).min(chars.len());
+    let half = max_chars / 2;
+    let start = idx.saturating_sub(half);
+    let end = (start + max_chars).min(chars.len());
+    let start = end.saturating_sub(max_chars);
+    chars[start..end].iter().collect::<String>().trim().to_string()
+}
+
+fn vand_search_code_blocking(
+    db: &crate::db::Db,
+    path: &str,
+    query: &str,
+    mode: &str,
+    limit: usize,
+) -> Result<VandCodeSearchResult, String> {
+    use std::io::BufRead;
+    const MAX_CODE_WALK_ENTRIES: usize = 50_000;
+    const MAX_TOTAL_SCAN_HITS: usize = 500;
+    let root = ensure_allowed(path, db)?;
+    let needle = query.trim();
+    if needle.is_empty()
+        || needle.chars().count() > 160
+        || needle.chars().any(|c| c.is_control())
+    {
+        return Err("invalid search query".to_string());
+    }
+    if !matches!(mode, "content" | "symbol") {
+        return Err("invalid search mode".to_string());
+    }
+    if mode == "symbol" && !needle.chars().all(is_ident_char) {
+        return Err("invalid symbol identifier".to_string());
+    }
+    let display_limit = limit.clamp(1, 200);
+    let needle_lower = needle.to_lowercase();
+    let sensitive = regex::Regex::new(concat!(
+        r"(?i)^(?:\.env(?:\..*)?|auth\.json|(?:credentials?|secrets?)",
+        r"(?:[._-].*)?\.(?:json|ya?ml|toml|ini)|id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?)$",
+        r"|\.(?:pem|key|pkcs8|p12|pfx|jks|kdbx)$"
+    ))
+    .map_err(|error| error.to_string())?;
+
+    let mut definitions = Vec::new();
+    let mut matches = Vec::new();
+    let mut limit_reached = false;
+
+    let walker = ignore::WalkBuilder::new(&root)
+        .hidden(true)
+        .ignore(true)
+        .git_ignore(true)
+        .git_global(true)
+        .git_exclude(true)
+        .require_git(false)
+        .follow_links(false)
+        .filter_entry(|e| {
+            if !e.file_type().is_some_and(|t| t.is_dir()) {
+                return true;
+            }
+            e.file_name() != "node_modules" && e.file_name() != "target"
+        })
+        .build()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path() != root)
+        .take(MAX_CODE_WALK_ENTRIES);
+
+    for entry in walker {
+        let p = entry.path();
+        if !entry.file_type().is_some_and(|kind| kind.is_file())
+            || sensitive.is_match(&entry.file_name().to_string_lossy())
+        {
+            continue;
+        }
+        let Ok(rel_path) = p.strip_prefix(&root) else {
+            continue;
+        };
+        let relative = rel_path.to_string_lossy().replace('\\', "/");
+        if relative.split('/').any(|seg| seg.starts_with('.')) {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(p) else {
+            continue;
+        };
+        if !meta.is_file() || meta.len() > MAX_READ_BYTES as u64 * 4 {
+            continue;
+        }
+        let Ok(real) = std::fs::canonicalize(p) else {
+            continue;
+        };
+        if !real.starts_with(&root) {
+            continue;
+        }
+        let Ok(file) = std::fs::File::open(p) else {
+            continue;
+        };
+        let limited = std::io::Read::take(file, MAX_READ_BYTES as u64 * 4);
+        for (index, line) in std::io::BufReader::new(limited).lines().enumerate() {
+            let Ok(line) = line else { break };
+            if line.contains('\0') {
+                break;
+            }
+            let hit = if mode == "content" {
+                let lower = line.to_lowercase();
+                lower.find(&needle_lower).map(|byte_idx| {
+                    let col = lower[..byte_idx].chars().count() + 1;
+                    (col, "match")
+                })
+            } else {
+                classify_symbol_in_line(&line, needle)
+            };
+            if let Some((column, kind)) = hit {
+                let item = VandCodeHit {
+                    relative: relative.clone(),
+                    line: index + 1,
+                    column,
+                    kind,
+                    preview: centered_snippet(&line, column, 200),
+                };
+                if kind == "definition" {
+                    definitions.push(item);
+                } else {
+                    matches.push(item);
+                }
+                if definitions.len() + matches.len() >= MAX_TOTAL_SCAN_HITS {
+                    limit_reached = true;
+                    break;
+                }
+            }
+        }
+        if limit_reached {
+            break;
+        }
+    }
+
+    let total = definitions.len() + matches.len();
+    definitions.extend(matches);
+    definitions.truncate(display_limit);
+    Ok(VandCodeSearchResult {
+        results: definitions,
+        total,
+        limit_reached,
+    })
+}
+
+#[tauri::command]
+pub async fn vand_search_code(
+    db: tauri::State<'_, Arc<crate::db::Db>>,
+    path: String,
+    query: String,
+    mode: String,
+    limit: Option<usize>,
+) -> Result<VandCodeSearchResult, String> {
+    let db = Arc::clone(db.inner());
+    let cap = limit.unwrap_or(100);
+    tauri::async_runtime::spawn_blocking(move || {
+        vand_search_code_blocking(&db, &path, &query, &mode, cap)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 fn index_walk(root: &Path, include_ignored: bool) -> impl Iterator<Item = ignore::DirEntry> + '_ {
     ignore::WalkBuilder::new(root)
         .hidden(true)
@@ -2333,6 +2594,51 @@ mod tests {
         ] {
             assert_eq!(unc_share_root(Path::new(spelling)), None, "{spelling}");
         }
+    }
+
+    #[test]
+    fn vand_search_code_ranks_definitions_handles_long_lines_and_skips_sensitive_files() {
+        let scratch = Scratch::new();
+        let db = crate::db::Db::open_at(&scratch.0.join("test.db")).unwrap();
+        let project = Scratch::new();
+        let root_str = project.0.to_string_lossy().to_string();
+        db.0.lock()
+            .execute(
+                "INSERT INTO workspaces (id, path, name, last_opened_at) VALUES ('w1', ?1, 'proj', 0)",
+                [&root_str],
+            )
+            .unwrap();
+
+        std::fs::create_dir_all(project.0.join("src")).unwrap();
+        std::fs::write(
+            project.0.join("src/use.ts"),
+            format!("{}targetSymbol();\n", " ".repeat(260)),
+        )
+        .unwrap();
+        std::fs::write(
+            project.0.join("src/def.ts"),
+            "export async function targetSymbol() { return 1; }\n",
+        )
+        .unwrap();
+        std::fs::write(project.0.join(".env"), "targetSymbol=secret\n").unwrap();
+        std::fs::write(project.0.join("auth.json"), "{\"targetSymbol\":true}\n").unwrap();
+
+        let sym = vand_search_code_blocking(&db, &root_str, "targetSymbol", "symbol", 50).unwrap();
+        assert_eq!(sym.total, 2);
+        assert_eq!(sym.results[0].relative, "src/def.ts");
+        assert_eq!(sym.results[0].kind, "definition");
+        assert_eq!(sym.results[1].relative, "src/use.ts");
+        assert_eq!(sym.results[1].kind, "referenceCandidate");
+        assert!(sym.results[1].column > 250);
+        assert!(sym.results[1].preview.contains("targetSymbol"));
+
+        let content =
+            vand_search_code_blocking(&db, &root_str, "TARGETSYMBOL", "content", 50).unwrap();
+        assert_eq!(content.total, 2);
+        assert!(content
+            .results
+            .iter()
+            .all(|h| h.relative != ".env" && h.relative != "auth.json"));
     }
 
 }

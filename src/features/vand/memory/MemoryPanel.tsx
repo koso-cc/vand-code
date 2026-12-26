@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/base/buttons/button";
+import { ipc } from "@/lib/ipc";
 import type { Profile } from "../billing";
 import {
   emptyMemory, isCredentialLike, memoryFieldLimit, memoryFields, memoryIssue, memoryKey,
-  newTechnologyNames, packageCandidates, packageSizeLimit, readMemory, saveMemory,
-  type MemoryField,
+  newTechnologyNames, packageCandidates, packageSizeLimit, readMemory, readNativeMemoryId,
+  saveMemory, saveNativeMemoryId, type MemoryField,
 } from "./memory-data";
 import "./memory.copy";
 import "./memory.css";
@@ -19,14 +20,14 @@ type MemoryPanelProps = {
   onClose: () => void;
 };
 
-type Notice = "saved" | "cleared" | "saveError" | "clearError";
+type Notice = "saved" | "cleared" | "saveError" | "clearError" | "syncedNative" | "syncError";
 type PackageResult = { names: string[] } | "readingPackage" | "wrongFile" | "largeFile" | "packageError" | "tooLong";
 
 export function MemoryPanel({ workspace, sessionId, profile, onInsert }: MemoryPanelProps) {
   const { t } = useTranslation("vandMemory");
   const storageKey = memoryKey(profile.email, workspace);
   if (!storageKey) return <p className="vand-memory__hint">{t("unavailable")}</p>;
-  return <MemoryEditor key={JSON.stringify([storageKey, sessionId])} storageKey={storageKey} onInsert={onInsert} />;
+  return <MemoryEditor key={JSON.stringify([storageKey, sessionId])} storageKey={storageKey} workspace={workspace} onInsert={onInsert} />;
 }
 
 function loadSnapshot(key: string) {
@@ -37,11 +38,12 @@ function loadSnapshot(key: string) {
   }
 }
 
-function MemoryEditor({ storageKey, onInsert }: Pick<MemoryPanelProps, "onInsert"> & { storageKey: string }) {
+function MemoryEditor({ storageKey, workspace, onInsert }: Pick<MemoryPanelProps, "onInsert"> & { storageKey: string; workspace: string }) {
   const { t } = useTranslation("vandMemory");
   const [stored, setStored] = useState(() => loadSnapshot(storageKey));
   const [draft, setDraft] = useState(stored.memory ?? emptyMemory);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [packageResult, setPackageResult] = useState<PackageResult | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -83,6 +85,11 @@ function MemoryEditor({ storageKey, onInsert }: Pick<MemoryPanelProps, "onInsert
   function clear() {
     try {
       saveMemory(storageKey, emptyMemory);
+      const linkedId = readNativeMemoryId(storageKey);
+      if (linkedId && typeof ipc.memoryRemove === "function") {
+        void ipc.memoryRemove(linkedId).catch(() => {});
+        saveNativeMemoryId(storageKey, null);
+      }
       readGeneration.current += 1;
       setPackageResult(null);
       setStored({ memory: null, failed: false });
@@ -94,6 +101,37 @@ function MemoryEditor({ storageKey, onInsert }: Pick<MemoryPanelProps, "onInsert
       clearButton.current?.focus();
     }
     setConfirmClear(false);
+  }
+
+  async function syncToNative() {
+    if (!preview || issue || syncing) return;
+    setSyncing(true);
+    setNotice(null);
+    try {
+      const folder = workspace.split(/[\\/]/).filter(Boolean).at(-1) ?? workspace;
+      const content = `[${folder}]\n${preview}`;
+      const existingId = readNativeMemoryId(storageKey);
+      let entryId: string | null = null;
+      if (existingId && typeof ipc.memoryUpdate === "function") {
+        try {
+          const updated = await ipc.memoryUpdate(existingId, content);
+          entryId = updated?.id ?? existingId;
+        } catch {
+          entryId = null;
+        }
+      }
+      if (!entryId && typeof ipc.memoryAdd === "function") {
+        const added = await ipc.memoryAdd({ botId: null, target: "memory", content });
+        entryId = added?.id ?? null;
+      }
+      if (!entryId) throw new Error("Native memory unavailable");
+      saveNativeMemoryId(storageKey, entryId);
+      setNotice("syncedNative");
+    } catch {
+      setNotice("syncError");
+    } finally {
+      setSyncing(false);
+    }
   }
 
   async function selectPackage(event: ChangeEvent<HTMLInputElement>) {
@@ -131,7 +169,7 @@ function MemoryEditor({ storageKey, onInsert }: Pick<MemoryPanelProps, "onInsert
     stackInput.current?.focus();
   }
 
-  const errorNotice = notice === "saveError" || notice === "clearError";
+  const errorNotice = notice === "saveError" || notice === "clearError" || notice === "syncError";
 
   return (
     <div className="vand-memory">
@@ -193,6 +231,10 @@ function MemoryEditor({ storageKey, onInsert }: Pick<MemoryPanelProps, "onInsert
             setConfirmClear((current) => !current);
           }}>{t("clear")}</Button>
         <div className="vand-memory__actions">
+          <Button type="button" variant="secondary" size="small" disabled={!preview || !!issue || confirmClear || syncing}
+            title={t("syncHint")} onClick={() => void syncToNative()}>
+            {t(syncing ? "syncingNative" : "syncNative")}
+          </Button>
           <Button type="button" variant="secondary" size="small" disabled={!dirty || !!issue || confirmClear}
             onClick={save}>{t("save")}</Button>
           <Button type="button" variant="primary" size="small" disabled={!preview || confirmClear}

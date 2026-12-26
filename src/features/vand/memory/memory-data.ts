@@ -31,6 +31,27 @@ export function memoryKey(email: string, workspace: string) {
   return "vand.projectMemory.v1." + JSON.stringify([account, workspace]);
 }
 
+export function nativeMemoryLinkKey(storageKey: string) {
+  return storageKey.replace("vand.projectMemory.v1.", "vand.projectMemorySync.v1.");
+}
+
+export function readNativeMemoryId(storageKey: string): string | null {
+  try {
+    const id = localStorage.getItem(nativeMemoryLinkKey(storageKey));
+    return id && id.trim() ? id.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveNativeMemoryId(storageKey: string, id: string | null) {
+  try {
+    const linkKey = nativeMemoryLinkKey(storageKey);
+    if (id && id.trim()) localStorage.setItem(linkKey, id.trim());
+    else localStorage.removeItem(linkKey);
+  } catch {}
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

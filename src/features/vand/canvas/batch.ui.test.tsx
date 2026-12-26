@@ -89,13 +89,17 @@ describe("Batch component", () => {
     expect(host.textContent).toContain("ocean");
     expect(native).not.toHaveBeenCalled();
     let accept!: (value: { taskId: string }) => void;
-    native.mockImplementationOnce(() => new Promise(resolve => { accept = resolve; }));
+    native.mockImplementation((command: string) => {
+      if (command === "vand_media_approve") return Promise.resolve("batch-permit");
+      return new Promise(resolve => { accept = resolve; });
+    });
     await act(async () => {
       const confirm = button("Confirm and generate 1 job");
       confirm.click(); confirm.click();
     });
-    expect(native).toHaveBeenCalledTimes(1);
-    expect(native).toHaveBeenCalledWith("vand_media_submit", { email: studio.email, request: expect.objectContaining({ prompt: "ocean", kind: "image", model: "gpt-image-2-1k" }) });
+    const submits = native.mock.calls.filter(([cmd]) => cmd === "vand_media_submit");
+    expect(submits).toHaveLength(1);
+    expect(submits[0]).toEqual(["vand_media_submit", { email: studio.email, request: expect.objectContaining({ prompt: "ocean", kind: "image", model: "gpt-image-2-1k" }), approvalToken: "batch-permit" }]);
     await act(async () => { accept({ taskId: "accepted" }); });
     await click("Stop remaining jobs");
   });
@@ -181,7 +185,7 @@ describe("Batch component", () => {
     await click("Add prompt");
     await fill(host.querySelectorAll("textarea")[1], "night");
     await click("Review batch");
-    native.mockResolvedValue({ taskId: "accepted" });
+    native.mockImplementation(async (cmd: string) => cmd === "vand_media_approve" ? "batch-permit" : { taskId: "accepted" });
     await click("Confirm and generate 2 jobs");
     await click("Close");
     expect(close).toHaveBeenCalledTimes(1);
@@ -189,7 +193,7 @@ describe("Batch component", () => {
       const lib = studio.lib();
       studio.save({ ...lib, jobs: lib.jobs.map(job => ({ ...job, status: "completed", asset: { id: "a".repeat(64), bytes: 120, mime: "image/png" } })) });
     });
-    expect(native).toHaveBeenCalledTimes(1);
+    expect(native.mock.calls.filter(([cmd]) => cmd === "vand_media_submit")).toHaveLength(1);
     expect(studio.lib().jobs[0].taskId).toBe("accepted");
   });
 
@@ -198,13 +202,13 @@ describe("Batch component", () => {
     await click("Add prompt");
     await fill(host.querySelectorAll("textarea")[1], "night");
     await click("Review batch");
-    native.mockResolvedValue({ taskId: "accepted" });
+    native.mockImplementation(async (cmd: string) => cmd === "vand_media_approve" ? "batch-permit" : { taskId: "accepted" });
     await click("Confirm and generate 2 jobs");
     await act(async () => { root.render(null); });
     const lib = studio.lib();
     studio.save({ ...lib, jobs: lib.jobs.map(job => ({ ...job, status: "completed", asset: { id: "a".repeat(64), bytes: 120, mime: "image/png" } })) });
     await act(async () => {});
-    expect(native).toHaveBeenCalledTimes(1);
+    expect(native.mock.calls.filter(([cmd]) => cmd === "vand_media_submit")).toHaveLength(1);
   });
 
   it("invalidates a confirmation after a store change and restoration without rerendering the parent", async () => {
@@ -225,7 +229,7 @@ describe("Batch component", () => {
     await click("Add prompt");
     await fill(host.querySelectorAll("textarea")[1], "night");
     await click("Review batch");
-    native.mockResolvedValue({ taskId: "accepted" });
+    native.mockImplementation(async (cmd: string) => cmd === "vand_media_approve" ? "batch-permit" : { taskId: "accepted" });
     await click("Confirm and generate 2 jobs");
     await act(async () => {
       const lib = studio.lib();
@@ -233,7 +237,7 @@ describe("Batch component", () => {
         { ...node, data: { ...node.data, text: "different" } }) })) });
     });
     expect(host.textContent).toContain("The canvas inputs or model catalog changed. Remaining jobs were stopped.");
-    expect(native).toHaveBeenCalledTimes(1);
+    expect(native.mock.calls.filter(([cmd]) => cmd === "vand_media_submit")).toHaveLength(1);
     expect(studio.lib().jobs[0].status).toBe("queued");
   });
 

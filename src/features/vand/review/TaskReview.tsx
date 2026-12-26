@@ -9,6 +9,7 @@ import { useTauriEvent } from "@/hooks/use-tauri-event";
 import { supportsWindowsVandOperations } from "../platform";
 import { checkpointReview, decideReview, listReviews, type ReviewFile, type ReviewTask } from "./api";
 import { ReviewDialog, type ReviewTarget } from "./ReviewDialog";
+import { publishPendingReviewCount } from "./review-bridge";
 import { refreshAfterUndo, relativeReviewPath } from "./review-safety";
 import "./review.copy";
 import "./review.css";
@@ -55,6 +56,7 @@ export const TaskReview = memo(function TaskReview({ children, ...props }: TaskR
 function WindowsTaskReview({ workspace, sessionId, children, openPanel }: TaskReviewProps) {
   const { t } = useTranslation("vandReview");
   const [open, setOpen] = useState(false);
+  const [initialQuery, setInitialQuery] = useState("");
   const [archiveError, setArchiveError] = useState(false);
   const [history, setHistory] = useState<History>({ tasks: [], loading: true, failed: false, revision: 0 });
   const [saving, setSaving] = useState(false);
@@ -85,8 +87,20 @@ function WindowsTaskReview({ workspace, sessionId, children, openPanel }: TaskRe
     }
   }, [workspace]);
 
-  const show = useCallback(() => { setOpen(true); void refresh(); }, [refresh]);
+  const show = useCallback(() => { setInitialQuery(""); setOpen(true); void refresh(); }, [refresh]);
   useImperativeHandle(openPanel, () => show, [show]);
+
+  useEffect(() => {
+    const onOpenReview = (event: Event) => {
+      const detail = (event as CustomEvent<{ workspace?: string; filterPath?: string }>).detail;
+      if (detail?.workspace !== workspace) return;
+      setInitialQuery(detail.filterPath ?? "");
+      setOpen(true);
+      void refresh();
+    };
+    window.addEventListener("vand:open-task-review", onOpenReview);
+    return () => window.removeEventListener("vand:open-task-review", onOpenReview);
+  }, [workspace, refresh]);
 
   useTauriEvent(async () => {
     const unlisten = await listen("vand-reviews-changed", () => void refresh()).catch(ignoreEvent);
@@ -143,6 +157,9 @@ function WindowsTaskReview({ workspace, sessionId, children, openPanel }: TaskRe
   }
 
   const pending = history.tasks.reduce((count, task) => count + task.files.filter((file) => file.decision === "pending").length, 0);
+  useEffect(() => {
+    publishPendingReviewCount(workspace, pending);
+  }, [workspace, pending]);
   const pendingLabel = t("pendingCount", { count: pending });
   const warning = archiveError || history.failed;
 
@@ -161,8 +178,8 @@ function WindowsTaskReview({ workspace, sessionId, children, openPanel }: TaskRe
         {archiveError ? t("archiveError") : t("listError")}
       </span>}
       {open && <ReviewDialog
-        key={sessionId ?? ""}
-        workspace={workspace} sessionId={sessionId} history={history} saving={saving}
+        key={`${sessionId ?? ""}:${initialQuery}`}
+        workspace={workspace} sessionId={sessionId} initialQuery={initialQuery} history={history} saving={saving}
         archiveError={archiveError} onClose={() => { if (!saving) setOpen(false); }}
         onRetry={() => void refresh()} onDecide={async (target: ReviewTarget, file, decision) => { await record(target.taskId, [file], decision, false); }}
         onRestore={(taskId, files) => record(taskId, files, "undone", true)}

@@ -20,7 +20,7 @@ pub(crate) fn home() -> Option<&'static PathBuf> {
     HOME.get()
 }
 
-pub(super) fn manages(engine: &str) -> bool {
+pub(crate) fn manages(engine: &str) -> bool {
     engine == "codex" && home().is_some()
 }
 
@@ -338,5 +338,11 @@ mod tests {
         assert_eq!(provider["requires_openai_auth"].as_bool(), Some(false));
         assert_eq!(provider["supports_websockets"].as_bool(), Some(false));
         assert_eq!(provider["env_key"].as_str(), Some("VAND_CODE_API_KEY"));
+        let excluded = values["shell_environment_policy"]["exclude"]
+            .as_array()
+            .expect("shell_environment_policy.exclude must be pinned");
+        assert!(excluded
+            .iter()
+            .any(|v| v.as_str() == Some("VAND_CODE_API_KEY")));
     }
 }

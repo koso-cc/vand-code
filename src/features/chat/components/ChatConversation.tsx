@@ -325,6 +325,7 @@ function useConversationMenus({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const vandProfile = useVandProfile();
   // Disabled-in-settings CLIs leave the picker entirely. 接管工作区下:
   // 列表只留桥给的允许表,可用态按列表内与否而不是本机 `command -v` ——
   // 否则本机没装的 CLI 在接管工作区里永远灰点。
@@ -365,7 +366,7 @@ function useConversationMenus({
       noEnabledEngines ? (
         <button
           type="button"
-          onClick={() => navigate("/settings?page=cli:claude")}
+          onClick={() => navigate(vandProfile ? "/settings?page=cli:codex" : "/settings?page=cliConfig")}
           className="flex cursor-pointer items-center rounded-md px-1.5 py-1 text-body-2-medium whitespace-nowrap text-text-tertiary transition-colors duration-150 ease hover:text-text-primary"
         >
           {t("chat.noEngineEnabled")}

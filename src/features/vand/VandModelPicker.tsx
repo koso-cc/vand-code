@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/lib/transport";
 import { Check, ChevronDown, Clock3, Cpu, FolderCheck, RefreshCw, Search, Star, X } from "lucide-react";
 import { ModalShell } from "@/components/dialogs";
 import { ActionFeedbackIcon, useRunningFeedback } from "@/components/base/action-feedback";

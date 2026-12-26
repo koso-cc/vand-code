@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { createStore } from "zustand/vanilla";
+import i18n from "@/lib/i18n";
 import { sha256Hex } from "@/lib/sha256";
 import { notifyTurnComplete, notifyTurnError } from "@/lib/notifications";
 import type { Edge, Node, Viewport, XYPosition } from "@xyflow/react";
@@ -107,58 +108,135 @@ export function toggleFrame(b: Board, ids: string[], name: string): Board {
     {...n,parentId:frame.id,selected:false,position:{x:n.position.x-x,y:n.position.y-y}}:n)]};
 }
 
+function parseLibraryJson(raw: string): Library | null {
+  try {
+    const lib: Library = JSON.parse(raw);
+    if (![lib.boards, lib.jobs, lib.imported, lib.prompts].every(Array.isArray) ||
+        !lib.boards.some(b => b.id === lib.current) ||
+        !lib.boards.every(b => typeof b.name === "string" && Array.isArray(b.edges) && b.nodes.every(n => n.data?.kind && n.position && typeof n.data.text === "string")) ||
+        !lib.jobs.every(j => j.request?.model && Array.isArray(j.request.references) && j.status)) return null;
+    for (const board of lib.boards) if (board.editList !== undefined &&
+      (!Array.isArray(board.editList?.clips) || board.editList.clips.length > 48 ||
+       board.editList.clips.some(c => !c || !["picture", "voice", "bed", "caption"].includes(c.lane) ||
+         typeof c.id !== "string" || typeof c.text !== "string" || ![c.seconds, c.start, c.trim, c.gain].every(Number.isFinite)))) return null;
+    // Crash before a server acknowledgement must never retry a paid POST.
+    for (const j of lib.jobs) if (j.status === "sending") j.status = j.local ? "failed" : "uncertain";
+    return lib;
+  } catch {
+    return null;
+  }
+}
+
+function hasNativeCanvasDb() {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
 function restore(key: string, title: string): State {
   const first = newBoard(title);
-  const state:State={lib:{current:first.id,boards:[first],jobs:[],prompts:[],imported:[]},error:false,damaged:false,offline:[]};
+  const state: State = { lib: { current: first.id, boards: [first], jobs: [], prompts: [], imported: [] }, error: false, damaged: false, offline: [] };
   try {
     const raw = localStorage.getItem(key);
-    if (raw===null) return state;
-    const lib:Library=JSON.parse(raw);
-    if (![lib.boards,lib.jobs,lib.imported,lib.prompts].every(Array.isArray) ||
-        !lib.boards.some(b=>b.id===lib.current) ||
-        !lib.boards.every(b=>typeof b.name==="string" && Array.isArray(b.edges) && b.nodes.every(n=>n.data?.kind && n.position && typeof n.data.text==="string")) ||
-        !lib.jobs.every(j=>j.request?.model && Array.isArray(j.request.references) && j.status)) throw Error();
-    for(const board of lib.boards)if(board.editList!==undefined&&
-      (!Array.isArray(board.editList?.clips)||board.editList.clips.length>48||
-       board.editList.clips.some(c=>!c||!["picture","voice","bed","caption"].includes(c.lane)||
-         typeof c.id!=="string"||typeof c.text!=="string"||![c.seconds,c.start,c.trim,c.gain].every(Number.isFinite))))throw Error();
-    // Crash before a server acknowledgement must never retry a paid POST.
-    for(const j of lib.jobs) if (j.status==="sending") j.status=j.local?"failed":"uncertain";
-    return {...state,lib};
-  } catch { return {...state,error:true,damaged:true}; }
+    if (raw === null) return state;
+    const lib = parseLibraryJson(raw);
+    if (!lib) return { ...state, error: true, damaged: true };
+    return { ...state, lib };
+  } catch { return { ...state, error: true, damaged: true }; }
 }
 
 export function createStudio(email: string, title: string) {
-  const key="vand.canvas.v1."+sha256Hex(email.trim().toLowerCase());
-  const state=createStore<State>(()=>restore(key,title));
-  const lib=()=>state.getState().lib;
-  const busy=new Set<string>();
-  const retryAt=new Map<string,number>();
-  const failures=new Map<string,number>();
-  const save=(next: Library)=>{
-    if(state.getState().damaged) return false;
+  const key = "vand.canvas.v1." + sha256Hex(email.trim().toLowerCase());
+  const state = createStore<State>(() => restore(key, title));
+  const lib = () => state.getState().lib;
+  const busy = new Set<string>();
+  const approving = new Set<string>();
+  const retryAt = new Map<string, number>();
+  const failures = new Map<string, number>();
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingPayload: string | null = null;
+  let saveChain: Promise<void> = Promise.resolve();
+
+  const serialize = (next: Library) =>
+    JSON.stringify(next, (k, v) => ["selected", "dragging", "measured", "resizing"].includes(k) ? undefined : v);
+
+  const flushNativeSave = () => {
+    if (saveTimer !== undefined) {
+      clearTimeout(saveTimer);
+      saveTimer = undefined;
+    }
+    const payload = pendingPayload;
+    if (payload === null) return saveChain;
+    pendingPayload = null;
+    saveChain = saveChain.then(async () => {
+      try {
+        await invoke("vand_canvas_save", { email, payload });
+      } catch {
+        state.setState({ error: true });
+      }
+    });
+    return saveChain;
+  };
+
+  const save = (next: Library, immediate = false) => {
+    if (state.getState().damaged) return false;
     try {
-      const json=JSON.stringify(next,(k,v)=>["selected","dragging","measured","resizing"].includes(k)?undefined:v);
-      localStorage.setItem(key,json);
-      state.setState({lib:next,error:false});
+      const json = serialize(next);
+      if (hasNativeCanvasDb()) {
+        state.setState({ lib: next, error: false });
+        pendingPayload = json;
+        if (immediate) {
+          void flushNativeSave();
+        } else {
+          if (saveTimer !== undefined) clearTimeout(saveTimer);
+          saveTimer = setTimeout(() => { void flushNativeSave(); }, 200);
+        }
+        return true;
+      }
+      localStorage.setItem(key, json);
+      state.setState({ lib: next, error: false });
       return true;
     } catch {
-      state.setState({lib:next,error:true});
+      state.setState({ lib: next, error: true });
       return false;
     }
   };
-  function update(id:string,patch:Partial<Job>){
-    const v=lib();
-    save({...v,jobs:v.jobs.map(j=>j.id===id?{...j,...patch}:j)});
+
+  async function hydrate() {
+    if (!hasNativeCanvasDb()) return;
+    try {
+      const remote = await invoke<string | null>("vand_canvas_load", { email });
+      if (typeof remote === "string" && remote.length > 0) {
+        const parsed = parseLibraryJson(remote);
+        if (parsed) {
+          state.setState({ lib: parsed, error: false, damaged: false });
+          try { localStorage.removeItem(key); } catch {}
+        } else {
+          state.setState({ error: true, damaged: true });
+        }
+        return;
+      }
+      let legacyRaw: string | null = null;
+      try { legacyRaw = localStorage.getItem(key); } catch {}
+      if (legacyRaw && !state.getState().damaged) {
+        await invoke("vand_canvas_save", { email, payload: serialize(lib()) });
+        try { localStorage.removeItem(key); } catch {}
+      }
+    } catch {
+      // Keep the already-initialized in-memory / legacy snapshot usable.
+    }
   }
-  function begin(boardId:string,nodeId:string,request:Request,cost:string,local?:LocalSettings){
-    const v=lib();
-    if(state.getState().error || !v.boards.some(b=>b.id===boardId&&b.nodes.some(n=>n.id===nodeId&&n.data.kind===request.kind)) ||
-       v.jobs.some(j=>j.node===nodeId&&pending(j)))return false;
-    const job:Job={id:uid(),node:nodeId,board:boardId,request,cost,local,status:"sending",created:Date.now()};
-    if(!save({...v, jobs:[job,...v.jobs],boards:v.boards.map(b=>b.id!==boardId?b:{...b,
-      nodes:b.nodes.map(n=>n.id===nodeId?{...n,data:{...n.data,run:job.id}}:n)})})){
-      state.setState({lib:v});return false;
+
+  function update(id: string, patch: Partial<Job>) {
+    const v = lib();
+    save({ ...v, jobs: v.jobs.map(j => j.id === id ? { ...j, ...patch } : j) }, true);
+  }
+  function begin(boardId: string, nodeId: string, request: Request, cost: string, local?: LocalSettings) {
+    const v = lib();
+    if (state.getState().error || !v.boards.some(b => b.id === boardId && b.nodes.some(n => n.id === nodeId && n.data.kind === request.kind)) ||
+       v.jobs.some(j => j.node === nodeId && pending(j))) return false;
+    const job: Job = { id: uid(), node: nodeId, board: boardId, request, cost, local, status: "sending", created: Date.now() };
+    if (!save({ ...v, jobs: [job, ...v.jobs], boards: v.boards.map(b => b.id !== boardId ? b : { ...b,
+      nodes: b.nodes.map(n => n.id === nodeId ? { ...n, data: { ...n.data, run: job.id } } : n) }) }, true)) {
+      state.setState({ lib: v }); return false;
     }
     return job;
   }
@@ -175,13 +253,33 @@ export function createStudio(email: string, title: string) {
     }
     return true;
   }
-  async function submit(boardId:string,nodeId:string,request:Request,cost:string){
+  async function approve(items:Request[],locale?:string):Promise<string|null>{
+    if(!items.length||state.getState().error)return null;
+    try{
+      const token=await invoke<string|null>("vand_media_approve",{email,items,locale:locale??i18n.language});
+      return typeof token==="string"&&token?token:null;
+    }catch{return null}
+  }
+  async function submit(boardId:string,nodeId:string,request:Request,cost:string,approvalToken?:string){
     if((request.kind==="audio"||request.kind==="music")&&
       (request.group!==15||!request.audioOptions||request.references.length))return false;
+    const v=lib();
+    if(state.getState().error||approving.has(nodeId)||
+      !v.boards.some(b=>b.id===boardId&&b.nodes.some(n=>n.id===nodeId&&n.data.kind===request.kind))||
+      v.jobs.some(j=>j.node===nodeId&&pending(j)))return false;
+    let token=approvalToken;
+    if(!token){
+      approving.add(nodeId);
+      try{
+        const granted=await approve([request]);
+        if(!granted)return false;
+        token=granted;
+      }finally{approving.delete(nodeId)}
+    }
     const job=begin(boardId,nodeId,request,cost);
     if(!job)return false;
     try {
-      const {taskId}=await invoke<{taskId:string}>("vand_media_submit",{email,request});
+      const {taskId}=await invoke<{taskId:string}>("vand_media_submit",{email,request,approvalToken:token});
       if(!taskId)throw new Error("uncertain");
       update(job.id,{taskId,status:"queued"});
     } catch(err) {
@@ -221,12 +319,12 @@ export function createStudio(email: string, title: string) {
       if (job.taskId&&pending(job)&&(retryAt.get(job.id)??0)<=Date.now())void poll(job);
     }
   }
-  return {email,state,lib,save,submit,renderLocal,poll,tick};
+  return {email,state,lib,save,hydrate,flushSave:flushNativeSave,approve,submit,renderLocal,poll,tick};
 }
 
 export function mediaError(err: unknown){
   const s=String(err);
-  if(/401|403|unauthorized|forbidden|auth|group/i.test(s))return "access";
+  if(/401|403|unauthorized|unapproved|forbidden|auth|group/i.test(s))return "access";
   if(/402|balance|credit|payment_required/i.test(s))return "funds";
   if(/media_busy/i.test(s))return "mediaBusy";
   if(/speech|voice|tts/i.test(s))return "speechError";

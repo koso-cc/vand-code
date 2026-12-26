@@ -109,7 +109,13 @@ const labels = {
  "sendTest": ["发送联合测试任务", "Send test request", "통합 테스트 요청"],
  "testInfo": ["可在当前主会话发起以下测试任务，单独计费。", "Optionally send this billable test request in the current main chat.", "현재 주 대화에서 아래 테스트를 요청할 수 있으며 별도 과금됩니다."],
  "incompleteCost": ["仅统计成员首次运行，未包含草案和主会话的调用。", "First member turns only. Excludes planning and main chat requests.", "첫 멤버 실행만 포함합니다. 초안 및 주 대화 요청은 제외됩니다."],
- "history": ["只在此处保留最近一次协作，之前的会话可从各工作树打开。", "Only the latest team appears here. Older chats remain in their worktrees.", "최근 협업만 표시합니다. 이전 대화는 작업 트리에서 확인하세요."]
+ "history": ["只在此处保留最近一次协作，之前的会话可从各工作树打开。", "Only the latest team appears here. Older chats remain in their worktrees.", "최근 협업만 표시합니다. 이전 대화는 작업 트리에서 확인하세요."],
+ "wave": ["第 {{n}} 阶段", "Wave {{n}}", "{{n}}단계"],
+ "cleanup": ["清理协作工作树", "Clean up worktrees", "작업 트리 정리"],
+ "cleanupConfirm": ["确认删除本次协作创建的 {{n}} 个工作树目录和本地分支？（不影响主目录已整合的改动）", "Delete {{n}} worktree folders and local branches from this team run? Integrated changes in the main workspace are kept.", "이 협업에서 만든 작업 트리 {{n}}개와 로컬 브랜치를 삭제할까요? 기본 프로젝트에 통합된 변경은 유지됩니다."],
+ "cleaning": ["正在清理工作树…", "Cleaning up worktrees…", "작업 트리 정리 중…"],
+ "cleanupDone": ["已清理 {{n}} 个协作工作树。", "Cleaned up {{n}} worktrees.", "작업 트리 {{n}}개를 정리했습니다."],
+ "cleanupFailed": ["部分工作树清理失败，请确认无占用后重试。", "Could not clean up all worktrees. Close open handles and retry.", "일부 작업 트리를 정리하지 못했습니다. 사용 중인 창을 닫고 다시 시도하세요."]
 };
 
 for (const [index, language] of ["zh", "en", "ko"].entries()) {

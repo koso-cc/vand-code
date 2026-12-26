@@ -752,9 +752,12 @@ async fn native_authorization_ipc_raw_reads_and_queued_read_export_commands() {
         export.await.unwrap().unwrap_err(),
         json!("media_invalid_asset_id")
     );
-    assert_eq!(invoke(&webview, "vand_media_submit", json!({"email":"alice@example.invalid","request":{
+    assert_eq!(invoke(&webview, "vand_media_submit", json!({"email":"alice@example.invalid","approvalToken":"unapproved","request":{
         "group":99,"kind":"image","model":"fixture","prompt":"private fixture prompt","references":[]
     }})).await.unwrap_err(), json!("media_unauthorized"));
+    assert_eq!(invoke(&webview, "vand_media_submit", json!({"email":"alice@example.invalid","approvalToken":"unapproved","request":{
+        "group":15,"kind":"image","model":"fixture","prompt":"private fixture prompt","references":[]
+    }})).await.unwrap_err(), json!("media_unapproved"));
     assert_eq!(
         invoke(
             &webview,
@@ -1382,4 +1385,92 @@ fn muse_extension_requires_an_explicit_billable_duration_and_media_group() {
         })).unwrap();
         assert_eq!(request.validate().is_ok(), ok);
     }
+}
+
+#[test]
+fn media_approval_permits_are_single_use_and_bound_to_session_and_request() {
+    let session = uuid::Uuid::new_v4();
+    let other_session = uuid::Uuid::new_v4();
+    let req1 = request(Kind::Image);
+    let mut req2 = request(Kind::Image);
+    req2.prompt = "second prompt".into();
+
+    let token = mint_test_approval("user@example.test", session, &[&req1, &req2]);
+
+    // Wrong session or wrong account must fail.
+    assert_eq!(
+        consume_approval_permit(&token, other_session, "user@example.test", &req1),
+        Err("media_unapproved")
+    );
+    assert_eq!(
+        consume_approval_permit(&token, session, "other@example.test", &req1),
+        Err("media_unapproved")
+    );
+
+    // Tampered request payload must fail without consuming valid slots.
+    let mut tampered = request(Kind::Image);
+    tampered.model = "different-model".into();
+    assert_eq!(
+        consume_approval_permit(&token, session, "user@example.test", &tampered),
+        Err("media_unapproved")
+    );
+
+    // Each approved slot succeeds exactly once.
+    assert_eq!(
+        consume_approval_permit(&token, session, "user@example.test", &req1),
+        Ok(())
+    );
+    assert_eq!(
+        consume_approval_permit(&token, session, "user@example.test", &req1),
+        Err("media_unapproved")
+    );
+    assert_eq!(
+        consume_approval_permit(&token, session, "user@example.test", &req2),
+        Ok(())
+    );
+    assert_eq!(
+        consume_approval_permit(&token, session, "user@example.test", &req2),
+        Err("media_unapproved")
+    );
+}
+
+#[test]
+fn workspace_bridge_saves_without_overwrite_and_rejects_traversal() {
+    let sandbox = Sandbox::new();
+    let store = sandbox.store("bridge@example.test");
+    let asset = store.save(&png(), Some(Kind::Image)).unwrap();
+    let workspace = sandbox.0.join("project");
+    fs::create_dir_all(&workspace).unwrap();
+
+    assert_eq!(
+        save_asset_to_workspace_root(&store, &asset.id, &workspace, "../escape", None),
+        Err("media_invalid_path")
+    );
+    assert_eq!(
+        save_asset_to_workspace_root(&store, &asset.id, &workspace, ".hidden", None),
+        Err("media_invalid_path")
+    );
+
+    let first = save_asset_to_workspace_root(
+        &store,
+        &asset.id,
+        &workspace,
+        "assets/vand",
+        Some("hero-banner"),
+    )
+    .unwrap();
+    assert_eq!(first.relative_path, "assets/vand/hero-banner.png");
+    let second = save_asset_to_workspace_root(
+        &store,
+        &asset.id,
+        &workspace,
+        "assets/vand",
+        Some("hero-banner"),
+    )
+    .unwrap();
+    assert_eq!(second.relative_path, "assets/vand/hero-banner-1.png");
+    assert_eq!(fs::read(&first.absolute_path).unwrap(), fs::read(&second.absolute_path).unwrap());
+
+    let imported = store.import(&PathBuf::from(&first.absolute_path)).unwrap();
+    assert_eq!(imported.id, asset.id);
 }
