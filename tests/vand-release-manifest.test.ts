@@ -8,21 +8,21 @@ import { buildReleaseManifest, validateReleaseManifest } from "../scripts/genera
 test("generates a valid published V& Code release manifest and SHA256SUMS line", () => {
   const dir = mkdtempSync(join(tmpdir(), "vand-manifest-"));
   try {
-    const artifact = join(dir, "VandCode-1.5.0-setup.exe");
+    const artifact = join(dir, "VandCode-1.6.0-setup.exe");
     writeFileSync(artifact, Buffer.from("installer-fixture-bytes"));
     const { manifest, json, checksumLine } = buildReleaseManifest({
-      version: "1.5.0",
+      version: "1.6.0",
       published: true,
       signed: false,
       notes: ["支持 macOS 任务审查与团队合并", "画布存储迁移至本地 SQLite"],
       artifactPath: artifact,
     });
-    assert.equal(manifest.version, "1.5.0");
+    assert.equal(manifest.version, "1.6.0");
     assert.equal(manifest.published, true);
     assert.equal(manifest.signed, false);
     assert.equal(manifest.size, 23);
     assert.match(manifest.sha256, /^[0-9a-f]{64}$/);
-    assert.equal(checksumLine, `${manifest.sha256}  VandCode-1.5.0-setup.exe\n`);
+    assert.equal(checksumLine, `${manifest.sha256}  VandCode-1.6.0-setup.exe\n`);
     assert.ok(validateReleaseManifest(JSON.parse(json)).length > 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });

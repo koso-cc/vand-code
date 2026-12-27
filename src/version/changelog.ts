@@ -27,6 +27,27 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.6.0",
+    date: "2026-12-27",
+    content: {
+      zh: `**V& Code v1.6.0 · 页面元素点选与视觉修改草稿**
+- 在可信静态 HTML 预览中直接选取标题、按钮或图片。将有限的元素选择器、标签、可见文字和画面位置加入当前会话草稿，补充要求后再检查并发送。
+- 页面选取期间暂停自动刷新，避免修改预览资源时丢失目标。原有位置标记和桌面、平板、手机预览保持可用。
+- 预览仍运行在无桌面 IPC 权限的隔离框架中，策略阻止网络和表单请求。项目页面的可见文字视为不可信数据，只在用户手动加入并发送时传给模型。
+- Windows 安装包和便携包未签名。macOS 应用未经 Apple 公证。安装前请核对 SHA-256。`,
+      en: `**V& Code v1.6.0 · Select page elements for visual edits**
+- Select a heading, button or image in a trusted static HTML preview. Add a bounded selector, tag, visible text and viewport position to the current draft, then review and send it with your instructions.
+- Automatic reload pauses while selecting so edits do not discard the target. Existing spot markers and desktop, tablet and phone sizes remain available.
+- Previews stay isolated from desktop IPC, with network and form requests blocked by policy. Visible page text is untrusted data and is sent to a model only after you add the details and send the draft.
+- Windows installer and portable packages are unsigned. The macOS app is not notarized by Apple. Verify SHA-256 before installing.`,
+      ko: `**V& Code v1.6.0 · 페이지 요소 선택과 시각적 수정 초안**
+- 신뢰하는 정적 HTML 미리보기에서 제목, 버튼 또는 이미지를 선택하세요. 제한된 선택자, 태그, 표시 텍스트와 화면 위치를 현재 초안에 추가한 뒤 요청과 함께 검토하고 전송할 수 있습니다.
+- 선택하는 동안 자동 새로 고침이 일시 중지되어 대상이 사라지지 않습니다. 기존 위치 표시와 데스크톱, 태블릿, 휴대폰 크기도 계속 사용할 수 있습니다.
+- 미리보기는 데스크톱 IPC와 격리되며 네트워크 및 양식 요청은 정책으로 차단됩니다. 페이지의 표시 텍스트는 신뢰할 수 없는 데이터이며 사용자가 초안에 추가하고 전송한 뒤에만 모델로 전달됩니다.
+- Windows 설치 및 휴대용 패키지는 서명되지 않았고 macOS 앱은 Apple 공증을 받지 않았습니다. 설치 전에 SHA-256을 확인하세요.`,
+    },
+  },
+  {
     version: "1.5.0",
     date: "2026-12-27",
     content: {

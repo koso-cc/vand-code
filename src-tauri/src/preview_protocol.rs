@@ -44,6 +44,153 @@ pub const PROTOCOL: &str = "ccgui-preview";
 const MAX_ROOTS: usize = 64;
 /// `Uuid::simple()` length: 32 lowercase hex digits.
 const TOKEN_LEN: usize = 32;
+/// Instrument only reasonably sized documents so the selector does not turn
+/// an ordinary preview into an unbounded allocation of an untrusted HTML file.
+const MAX_INSPECTOR_HTML_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Installed only into static HTML served by this protocol. The preview has an
+/// opaque origin and a strict CSP, so the bridge can report a deliberately
+/// selected element to its parent but cannot read desktop IPC or use network.
+const INSPECTOR_SCRIPT: &[u8] = br###"<script id="ccgui-preview-inspector">
+(() => {
+    if (window.__ccguiPreviewInspector) return;
+    window.__ccguiPreviewInspector = true;
+
+    let enabled = false;
+    let marked = null;
+    let overlay = null;
+    let cursor = "";
+    const clearMark = () => {
+        if (!marked) return;
+        marked.style.outline = marked.__ccguiPreviewOutline || "";
+        marked.style.outlineOffset = marked.__ccguiPreviewOutlineOffset || "";
+        marked = null;
+    };
+    const stopInspecting = (cancelled) => {
+        enabled = false;
+        clearMark();
+        overlay?.remove();
+        overlay = null;
+        document.documentElement.style.cursor = cursor;
+        if (cancelled) parent.postMessage({ type: "ccgui-preview:cancel" }, "*");
+    };
+    const elementAt = (x, y) => {
+        if (!overlay) return null;
+        overlay.style.setProperty("pointer-events", "none", "important");
+        const element = document.elementFromPoint(x, y);
+        overlay.style.setProperty("pointer-events", "auto", "important");
+        return element;
+    };
+    const markElement = (element) => {
+        clearMark();
+        if (!element || !element.style) return;
+        marked = element;
+        marked.__ccguiPreviewOutline = element.style.outline;
+        marked.__ccguiPreviewOutlineOffset = element.style.outlineOffset;
+        element.style.outline = "2px solid #4f7cff";
+        element.style.outlineOffset = "2px";
+    };
+    const elementSelector = (element) => {
+        const parts = [];
+        let current = element;
+        while (current && current !== document.documentElement && parts.length < 4) {
+            const id = current.id || "";
+            const idPart = id && id.length <= 80
+                ? current.tagName.toLowerCase() + "#" + CSS.escape(id)
+                : "";
+            if (idPart && [idPart, ...parts].join(" > ").length <= 240) {
+                parts.unshift(idPart);
+                break;
+            }
+            let part = current.tagName.toLowerCase();
+            const shortClasses = Array.from(current.classList || []).filter((name) => name.length <= 16).slice(0, 2);
+            if (shortClasses.length) part += "." + shortClasses.map((name) => CSS.escape(name)).join(".");
+            const parentElement = current.parentElement;
+            if (parentElement) {
+                const siblings = Array.from(parentElement.children).filter((item) => item.tagName === current.tagName);
+                if (siblings.length > 1) part += ":nth-of-type(" + (siblings.indexOf(current) + 1) + ")";
+            }
+            if ([part, ...parts].join(" > ").length > 240) break;
+            parts.unshift(part);
+            current = parentElement;
+        }
+        return parts.join(" > ") || element.tagName.toLowerCase();
+    };
+    const sendSelection = (element) => {
+        const rect = element.getBoundingClientRect();
+        const id = (element.id || "").slice(0, 80);
+        const classes = Array.from(element.classList || []).slice(0, 8).map(name => name.slice(0, 48));
+        const role = (element.getAttribute("role") || "").slice(0, 64);
+        const ariaLabel = (element.getAttribute("aria-label") || "").slice(0, 120);
+        const editable = element.isContentEditable || element.matches("input,textarea,select") ||
+            element.querySelector("textarea, [contenteditable]");
+        const text = editable ? "" : (element.innerText || "").replace(/\s+/g, " ").trim().slice(0, 160);
+        parent.postMessage({
+            type: "ccgui-preview:selection",
+            selection: {
+                tag: element.tagName.toLowerCase(),
+                selector: elementSelector(element),
+                id,
+                classes,
+                role,
+                ariaLabel,
+                text,
+                rect: {
+                    x: Math.round(rect.x),
+                    y: Math.round(rect.y),
+                    width: Math.round(rect.width),
+                    height: Math.round(rect.height),
+                },
+            },
+        }, "*");
+    };
+
+    window.addEventListener("message", (event) => {
+        if (event.source !== parent || !event.data) return;
+        if (event.data.type === "ccgui-preview:probe") {
+            parent.postMessage({ type: "ccgui-preview:ready" }, "*");
+            return;
+        }
+        if (event.data.type !== "ccgui-preview:inspect") return;
+        if (!event.data.enabled) {
+            if (enabled) stopInspecting(false);
+        } else if (!enabled) {
+            enabled = true;
+            cursor = document.documentElement.style.cursor;
+            document.documentElement.style.cursor = "crosshair";
+            overlay = document.createElement("div");
+            overlay.setAttribute("aria-hidden", "true");
+            overlay.tabIndex = -1;
+            for (const [property, value] of Object.entries({
+                position: "fixed", inset: "0", zIndex: "2147483647",
+                width: "100vw", height: "100vh", margin: "0", padding: "0",
+                border: "0", background: "transparent", pointerEvents: "auto",
+                cursor: "crosshair",
+            })) {
+                overlay.style.setProperty(property.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase()), value, "important");
+            }
+            document.documentElement.appendChild(overlay);
+        }
+    });
+    window.addEventListener("pointermove", (event) => {
+        if (!enabled || event.target !== overlay) return;
+        event.stopImmediatePropagation();
+        markElement(elementAt(event.clientX, event.clientY));
+    }, true);
+    window.addEventListener("click", (event) => {
+        if (!enabled || event.target !== overlay) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        const element = elementAt(event.clientX, event.clientY);
+        if (element) sendSelection(element);
+        stopInspecting(false);
+    }, true);
+    document.addEventListener("keydown", (event) => {
+        if (enabled && event.key === "Escape") stopInspecting(true);
+    }, true);
+})();
+</script>"###;
 
 /// No connections, posts, frames or plugins; scripts, styles and media only
 /// from the preview root itself (plus inline / data: / blob:, which drafts
@@ -258,6 +405,26 @@ fn mime_for(path: &Path) -> &'static str {
     }
 }
 
+/// Add a tiny selection bridge to UTF-8 HTML only. Opaque frame origin, CSP,
+/// and parent-side source validation remain the security boundary.
+fn inject_inspector(body: &mut Vec<u8>) -> bool {
+    if body.contains(&0)
+        || std::str::from_utf8(body).is_err()
+        || body
+            .windows(b"ccgui-preview-inspector".len())
+            .any(|window| window == b"ccgui-preview-inspector")
+    {
+        return false;
+    }
+    let lower = String::from_utf8_lossy(body).to_ascii_lowercase();
+    let at = lower
+        .rfind("</body>")
+        .or_else(|| lower.rfind("</html>"))
+        .unwrap_or(body.len());
+    body.splice(at..at, INSPECTOR_SCRIPT.iter().copied());
+    true
+}
+
 /// Single-range request (`bytes=0-99`, `bytes=100-`, `bytes=-50`). Multi-range
 /// requests are ignored — serving the full body is a legal answer and rallying
 /// a multipart body buys nothing for HTML drafts.
@@ -338,15 +505,38 @@ fn handle<F: Fn(&str) -> Option<PathBuf>>(
         }
     };
     let len = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+    let mut html_body = None;
+    let response_len = if mime_for(&path) == "text/html" && len <= MAX_INSPECTOR_HTML_BYTES {
+        let mut body = Vec::with_capacity(len as usize);
+        if (&mut file).take(len).read_to_end(&mut body).is_err() {
+            return error_response(StatusCode::INTERNAL_SERVER_ERROR, "preview read failed");
+        }
+        inject_inspector(&mut body);
+        let html_len = body.len() as u64;
+        html_body = Some(body);
+        html_len
+    } else {
+        len
+    };
     let builder = secured(Response::builder())
         .header(header::CONTENT_TYPE, mime_for(&path))
-        .header(header::ACCEPT_RANGES, "bytes");
+        .header(
+            header::ACCEPT_RANGES,
+            if html_body.is_some() { "none" } else { "bytes" },
+        );
 
     if request.method() == Method::HEAD {
         return builder
-            .header(header::CONTENT_LENGTH, len)
+            .header(header::CONTENT_LENGTH, response_len)
             .body(Vec::new())
             .expect("static preview response");
+    }
+
+    if let Some(body) = html_body {
+        return builder
+            .header(header::CONTENT_LENGTH, response_len)
+            .body(body)
+            .expect("static HTML preview response");
     }
 
     let requested_range = request
@@ -516,9 +706,21 @@ mod tests {
         let document = handle(&get(&url(&["index.html"])), scratch.lookup());
         assert_eq!(document.status(), StatusCode::OK);
         assert_eq!(document.headers()[header::CONTENT_TYPE], "text/html");
-        assert!(String::from_utf8(document.into_body())
-            .unwrap()
-            .contains("draft.css"));
+        let document_body = String::from_utf8(document.into_body()).unwrap();
+        assert!(document_body.contains("draft.css"));
+        assert!(document_body.contains("ccgui-preview-inspector"));
+        assert!(document_body.contains("document.elementFromPoint"));
+        assert!(document_body.contains("event.target !== overlay"));
+        let head = Request::builder()
+            .method(Method::HEAD)
+            .uri(url(&["index.html"]))
+            .body(Vec::new())
+            .unwrap();
+        let head = handle(&head, scratch.lookup());
+        assert_eq!(
+            head.headers()[header::CONTENT_LENGTH].to_str().unwrap(),
+            document_body.len().to_string()
+        );
 
         let sibling = handle(&get(&url(&["draft.css"])), scratch.lookup());
         assert_eq!(sibling.status(), StatusCode::OK);
@@ -538,6 +740,47 @@ mod tests {
             handle(&get(&url(&["assets"])), scratch.lookup()).status(),
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[test]
+    fn injects_the_bounded_inspector_bridge_only_into_utf8_html() {
+        let mut html = b"<!doctype html><html><body><main>Draft</main></body></html>".to_vec();
+        assert!(inject_inspector(&mut html));
+        let document = String::from_utf8(html.clone()).unwrap();
+        let script = document.find("ccgui-preview-inspector").unwrap();
+        let close = document.to_ascii_lowercase().rfind("</body>").unwrap();
+        assert!(
+            script < close,
+            "inspector should be available before page scripts finish"
+        );
+        assert_eq!(document.matches("ccgui-preview-inspector").count(), 1);
+        assert!(
+            !inject_inspector(&mut html),
+            "re-injection must not duplicate the bridge"
+        );
+
+        let mut utf16 = vec![b'<', 0, b'h', 0, b't', 0, b'm', 0, b'l', 0, b'>', 0];
+        assert!(!inject_inspector(&mut utf16));
+        let scratch = Scratch::new("plain-script");
+        let plain = handle(&get(&url(&["notes.log"])), scratch.lookup());
+        assert!(!String::from_utf8(plain.into_body())
+            .unwrap()
+            .contains("ccgui-preview-inspector"));
+    }
+
+    #[test]
+    fn leaves_large_html_unchanged_instead_of_loading_it_for_instrumentation() {
+        let scratch = Scratch::new("large-html");
+        let path = scratch.root.join("large.html");
+        let large = vec![b'a'; MAX_INSPECTOR_HTML_BYTES as usize + 1];
+        std::fs::write(&path, &large).unwrap();
+        let response = handle(&get(&url(&["large.html"])), scratch.lookup());
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_LENGTH].to_str().unwrap(),
+            (MAX_INSPECTOR_HTML_BYTES + 1).to_string()
+        );
+        assert_eq!(response.into_body(), large);
     }
 
     #[test]

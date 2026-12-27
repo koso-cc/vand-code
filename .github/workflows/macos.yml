@@ -43,9 +43,14 @@ jobs:
           key: ${{ matrix.arch }}
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm run build:mac
+      - name: Calculate package checksum
+        shell: bash
+        run: shasum -a 256 artifacts/VandCode-*-macos-${{ matrix.arch }}.dmg > artifacts/SHA256SUMS-macos-${{ matrix.arch }}.txt
       - uses: actions/upload-artifact@v4
         with:
           name: vand-code-macos-${{ matrix.arch }}
-          path: artifacts/VandCode-*-macos-${{ matrix.arch }}.dmg
+          path: |
+            artifacts/VandCode-*-macos-${{ matrix.arch }}.dmg
+            artifacts/SHA256SUMS-macos-${{ matrix.arch }}.txt
           if-no-files-found: error
           compression-level: 0

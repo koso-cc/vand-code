@@ -33,8 +33,8 @@ jobs:
 
       # The computer-use Windows dependencies make the test EXEs fail at
       # process load on windows-latest (0xc0000139), before any test runs, and
-      # this step gates packaging — so this workflow stays compile-only, while
-      # release.yml keeps executing the lib tests. Includes the integration
+      # this step gates packaging — so this workflow stays compile-only.
+      # Includes the integration
       # targets (src-tauri/tests/*) so send-path signature drift fails here
       # rather than in the bundle step. tests/platform-build.test.ts asserts
       # this exact split.
@@ -49,8 +49,7 @@ jobs:
           $config.bundle.createUpdaterArtifacts = $false
           $config | ConvertTo-Json -Depth 20 | Set-Content $path
 
-      # Same single-attempt NSIS download as release.yml; see
-      # scripts/prefetch-tauri-nsis.ps1.
+      # Retry downloads before Tauri's single-attempt NSIS download.
       - name: Prefetch NSIS toolchain
         shell: pwsh
         run: pwsh -NoProfile -NonInteractive -File scripts/prefetch-tauri-nsis.ps1
@@ -64,13 +63,55 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
         run: pnpm exec tauri build --config src-tauri/tauri.windows.conf.json --bundles nsis --no-sign
 
-      - name: Compute SHA256SUMS for Windows artifacts
+      - name: Package installer and portable ZIP
         shell: pwsh
         run: |
-          $files = @(
-            "src-tauri/target/release/VandCode.exe",
-            "src-tauri/target/release/ccgui-computer-use.exe"
-          ) + (Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | ForEach-Object { $_.FullName })
+          $version = (Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
+          $installers = @(Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe")
+          if ($installers.Count -ne 1) { throw "Expected one NSIS installer, found $($installers.Count)" }
+          $installer = "src-tauri/target/release/VandCode-$version-windows-x64-setup.exe"
+          Copy-Item -LiteralPath $installers[0].FullName -Destination $installer
+
+          $portableRoot = Join-Path $env:RUNNER_TEMP "VandCode-$version-windows-x64"
+          New-Item -ItemType Directory -Path $portableRoot -Force | Out-Null
+          $release = "src-tauri/target/release"
+          foreach ($item in @("VandCode.exe", "ccgui-computer-use.exe")) {
+            Copy-Item -LiteralPath "$release/$item" -Destination $portableRoot
+          }
+          if (Test-Path "$release/WebView2Loader.dll") {
+            Copy-Item -LiteralPath "$release/WebView2Loader.dll" -Destination $portableRoot
+          }
+
+          # Tauri bundles resources into NSIS without copying every source next
+          # to target/release/VandCode.exe. Stage configured resources directly.
+          $config = Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+          $windows = Get-Content "src-tauri/tauri.windows.conf.json" -Raw | ConvertFrom-Json
+          $resources = @{}
+          foreach ($bundleConfig in @($config, $windows)) {
+            foreach ($resource in $bundleConfig.bundle.resources.PSObject.Properties) {
+              $resources[$resource.Name] = $resource.Value
+            }
+          }
+          foreach ($resource in $resources.GetEnumerator()) {
+            $source = Join-Path "src-tauri" $resource.Key
+            $destination = Join-Path $portableRoot $resource.Value
+            if (!(Test-Path -LiteralPath $source)) { throw "Missing configured resource $source" }
+            if (Test-Path -LiteralPath $source -PathType Container) {
+              New-Item -ItemType Directory -Path $destination -Force | Out-Null
+              Get-ChildItem -LiteralPath $source -Force | Copy-Item -Destination $destination -Recurse -Force
+            } else {
+              New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+              Copy-Item -LiteralPath $source -Destination $destination -Force
+            }
+          }
+          foreach ($file in @("codex-runtime/bin/codex.exe", "codex-runtime/codex-path/rg.exe", "licenses/CC-GUI.txt", "licenses/Codex-LICENSE.txt", "licenses/Codex-NOTICE.txt", "licenses/THIRD_PARTY_NOTICES.md", "agent-catalogs/agency-agents/manifest.json")) {
+            if (!(Test-Path -LiteralPath "$portableRoot/$file" -PathType Leaf)) { throw "Missing $file" }
+          }
+          Copy-Item -LiteralPath "VAND-CODE.md" -Destination "$portableRoot/使用说明.md"
+          $portable = "src-tauri/target/release/VandCode-$version-windows-x64.zip"
+          Compress-Archive -LiteralPath $portableRoot -DestinationPath $portable -CompressionLevel Optimal
+
+          $files = @($installer, $portable)
           $lines = foreach ($file in $files) {
             $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
             "$hash  $(Split-Path -Leaf $file)"
@@ -80,10 +121,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: vand-code-windows-x64
-          # The bare exe needs its computer-use helper beside it.
           path: |
-            src-tauri/target/release/VandCode.exe
-            src-tauri/target/release/ccgui-computer-use.exe
-            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/VandCode-*-windows-x64-setup.exe
+            src-tauri/target/release/VandCode-*-windows-x64.zip
             src-tauri/target/release/SHA256SUMS.txt
           if-no-files-found: error

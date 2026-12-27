@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Crosshair, Monitor, RotateCw, Smartphone, Tablet, Square } from "lucide-react";
+import { Crosshair, Monitor, MousePointer2, RotateCw, Smartphone, Tablet, Square } from "lucide-react";
 import { useActionFeedback, ActionFeedbackIcon } from "@/components/base/action-feedback";
 import { ipc, type DirEntry, type FileIndexEntry } from "@/lib/ipc";
 import { invoke } from "@/lib/transport";
 import { openFilePreview } from "@/lib/preview-url";
 import { parseLocation, resolveFile } from "../navigate/navigation";
+import { elementContext, parseElementSelection, type ElementSelection } from "./element-selection";
 import "./preview.copy";
 import "./preview.css";
 
@@ -102,9 +103,13 @@ function Viewer({ entry, stop, onInsert }: { entry: Entry; stop: () => void; onI
   const [live, setLive] = useState(true);
   const [failed, setFailed] = useState(false);
   const [marking, mark] = useState(false);
+  const [canInspect, setCanInspect] = useState(false);
+  const [inspecting, inspect] = useState(false);
+  const [selection, select] = useState<ElementSelection>();
   const [point, pin] = useState<{x:number; y:number}>();
   const [note, edit] = useState("");
   const stage = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
   const [box, setBox] = useState({ width: 960, height: 520 });
   const scale = Math.min(1, box.width / width, box.height / height);
   useEffect(() => {
@@ -119,7 +124,7 @@ function Viewer({ entry, stop, onInsert }: { entry: Entry; stop: () => void; onI
   const refresh = useActionFeedback({ spin: true });
   const previous = useRef<string>();
   useEffect(() => {
-    if (!live || marking) return;
+    if (!live || marking || inspecting || selection) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const check = async () => {
@@ -142,27 +147,65 @@ function Viewer({ entry, stop, onInsert }: { entry: Entry; stop: () => void; onI
     };
     void check();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [live, marking, entry]);
+  }, [live, marking, inspecting, selection, entry]);
+
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (!frame.current?.contentWindow || event.source !== frame.current.contentWindow) return;
+      if (event.data?.type === "ccgui-preview:ready") {
+        setCanInspect(true);
+        return;
+      }
+      if (event.data?.type === "ccgui-preview:cancel") {
+        if (inspecting) inspect(false);
+        return;
+      }
+      if (!inspecting || event.data?.type !== "ccgui-preview:selection") return;
+      const picked = parseElementSelection(event.data.selection);
+      if (!picked) { inspect(false); return; }
+      select(picked);
+      inspect(false);
+    };
+    window.addEventListener("message", receive);
+    if (!canInspect) frame.current?.contentWindow?.postMessage({ type: "ccgui-preview:probe" }, "*");
+    return () => window.removeEventListener("message", receive);
+  }, [inspecting, canInspect, revision]);
+
+  useEffect(() => {
+    if (canInspect) frame.current?.contentWindow?.postMessage({ type: "ccgui-preview:inspect", enabled: inspecting }, "*");
+    if (!inspecting) return;
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.stopPropagation(); inspect(false); }
+    };
+    window.addEventListener("keydown", cancel, true);
+    return () => window.removeEventListener("keydown", cancel, true);
+  }, [inspecting, canInspect]);
 
   const size = width + " × " + height;
   const position = point && (point.x + "px, " + point.y + "px");
+  const paused = marking || inspecting || !!selection;
   return <div className="vp-root">
     <div className="vp-controls">
       <strong className="vp-file" title={entry.relative}>{entry.relative}</strong>
       {(Object.keys(devices) as Device[]).map(name => {
         const Icon = devices[name][2];
-        return <button key={name} aria-pressed={device === name} disabled={marking}
+        return <button key={name} aria-pressed={device === name} disabled={paused}
           onClick={() => setDevice(name)}><Icon/>{t(name)}</button>;
       })}
-      <button disabled={marking || refresh.feedback === "running"} onClick={() => void refresh.start(async () => reload(v => v + 1))}>
+      <button disabled={paused || refresh.feedback === "running"} onClick={() => void refresh.start(async () => reload(v => v + 1))}>
         <ActionFeedbackIcon icon={RotateCw} feedback={refresh.feedback} spin/>{t("reload")}
       </button>
       <button onClick={stop}><Square/>{t("stop")}</button>
     </div>
     <div className="vp-stage" ref={stage}>
       <div className="vp-surface" style={{ width, height, transform: "scale(" + scale + ")" }}>
-        <iframe key={revision} src={entry.url} title={entry.relative} sandbox="allow-scripts"
-          referrerPolicy="no-referrer" style={{ width, height }} tabIndex={marking ? -1 : 0}/>
+        <iframe key={revision} ref={frame} src={entry.url} title={entry.relative} sandbox="allow-scripts"
+          referrerPolicy="no-referrer" style={{ width, height }} tabIndex={marking ? -1 : 0}
+          onLoad={event => {
+            setCanInspect(false);
+            inspect(false);
+            event.currentTarget.contentWindow?.postMessage({ type: "ccgui-preview:probe" }, "*");
+          }}/>
         {marking && <button className="vp-mark" aria-label={t("pin")} onClick={e => {
           const rect = e.currentTarget.getBoundingClientRect();
           const coord = (delta: number, max: number) => Math.min(max-1, Math.max(0, Math.round(delta / scale)));
@@ -173,8 +216,12 @@ function Viewer({ entry, stop, onInsert }: { entry: Entry; stop: () => void; onI
     </div>
     <div className="vp-controls">
       <code>{size} · {Math.round(scale * 100)}%</code>
-      <label><input type="checkbox" disabled={marking} checked={live} onChange={e => setLive(e.target.checked)}/>{t("live")}</label>
-      <button aria-pressed={marking} onClick={() => { mark(!marking); pin(undefined); }}>
+      <label><input type="checkbox" disabled={paused} checked={live} onChange={e => setLive(e.target.checked)}/>{t("live")}</label>
+      <button aria-pressed={inspecting || !!selection} disabled={marking || (!canInspect && !selection)}
+        title={canInspect || selection ? undefined : t("unavailable")} onClick={() => {
+        inspect(!inspecting && !selection); select(undefined); pin(undefined); edit("");
+      }}><MousePointer2/>{t(inspecting || selection ? "stopSelecting" : "selectElement")}</button>
+      <button aria-pressed={marking} disabled={inspecting || !!selection} onClick={() => { mark(!marking); pin(undefined); edit(""); }}>
         <Crosshair/>{t(marking ? "exit" : "mark")}</button>
     </div>
     {failed && <p role="alert">{t("watchError")}</p>}
@@ -187,6 +234,25 @@ function Viewer({ entry, stop, onInsert }: { entry: Entry; stop: () => void; onI
           if (point && note.trim()) onInsert(t("feedback", { file: JSON.stringify(entry.relative), size, point: position }) + "\n" + note.trim());
         }}>{t("draft")}</button>
       </div>
+    </>}
+    {(inspecting || selection) && <>
+      {inspecting && <p role="status">{t("inspectHint")}</p>}
+      {selection && <div className="vp-selection" role="status">
+        <strong>{t("selectedElement")}</strong> <code>{selection.selector}</code>
+        <span>{selection.rect.width} × {selection.rect.height} px · ({selection.rect.x}, {selection.rect.y})</span>
+        {selection.text && <p>{selection.text}</p>}
+        <details><summary>{t("details")}</summary><code>{elementContext(selection)}</code></details>
+      </div>}
+      {selection && <div className="vp-controls">
+        <textarea aria-label={t("note")} placeholder={t("note")} rows={2} maxLength={1600}
+          value={note} onChange={e => edit(e.target.value)}/>
+        <button className="vp-go" disabled={!note.trim()} onClick={() => {
+          if (!selection || !note.trim()) return;
+          onInsert(t("elementFeedback", {
+            file: JSON.stringify(entry.relative), size, context: elementContext(selection),
+          }) + "\n" + note.trim());
+        }}>{t("draft")}</button>
+      </div>}
     </>}
   </div>;
 }

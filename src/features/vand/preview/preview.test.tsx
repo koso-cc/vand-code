@@ -93,3 +93,76 @@ it("inserts the selected path, viewport and comment only on request", async () =
   expect(msg).toContain("Make the hero smaller");
   expect(msg).not.toContain("/demo/");
 });
+
+async function openReadyPreview() {
+  await click(btn("Start preview"));
+  const frame = host.querySelector("iframe")!;
+  expect(btn("Select element").disabled).toBe(true);
+  await act(async () => window.dispatchEvent(new MessageEvent("message", {
+    source: frame.contentWindow, data: { type: "ccgui-preview:ready" },
+  })));
+  expect(btn("Select element").disabled).toBe(false);
+  return frame;
+}
+
+it("accepts element details only from its isolated preview frame and asks before drafting", async () => {
+  const frame = await openReadyPreview();
+  await click(btn("Select element"));
+  expect(btn("Stop selecting").getAttribute("aria-pressed")).toBe("true");
+  const selection = {
+    tag: "BUTTON", selector: "main > button.primary", id: "buy", classes: ["primary"],
+    role: "button", ariaLabel: "Purchase", text: "Buy now", rect: { x: 12, y: 25, width: 120, height: 36 },
+  };
+  await act(async () => window.dispatchEvent(new MessageEvent("message", {
+    source: window, data: { type: "ccgui-preview:selection", selection },
+  })));
+  expect(host.textContent).not.toContain("main > button.primary");
+  await act(async () => window.dispatchEvent(new MessageEvent("message", {
+    source: frame.contentWindow, data: { type: "ccgui-preview:selection", selection },
+  })));
+  expect(host.textContent).toContain("main > button.primary");
+  expect(btn("Phone").disabled).toBe(true);
+  expect(btn("Reload").disabled).toBe(true);
+  await act(async () => window.dispatchEvent(new MessageEvent("message", {
+    source: frame.contentWindow,
+    data: { type: "ccgui-preview:selection", selection: { ...selection, selector: "#forged" } },
+  })));
+  expect(host.textContent).not.toContain("#forged");
+  expect(mocks.insert).not.toHaveBeenCalled();
+  const area = host.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, "Make this button blue");
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click(btn("Add to draft"));
+  expect(mocks.insert.mock.calls[0][0]).toContain("main > button.primary");
+  expect(mocks.insert.mock.calls[0][0]).toContain("Make this button blue");
+  expect(mocks.insert.mock.calls[0][0]).not.toContain("/demo/");
+  await click(btn("Stop selecting"));
+  expect(btn("Phone").disabled).toBe(false);
+  expect(host.textContent).not.toContain("main > button.primary");
+});
+
+it("resets element selection mode when Escape is pressed in the preview", async () => {
+  const frame = await openReadyPreview();
+  await click(btn("Select element"));
+  await act(async () => window.dispatchEvent(new MessageEvent("message", {
+    source: frame.contentWindow, data: { type: "ccgui-preview:cancel" },
+  })));
+  expect(host.querySelector("button[aria-pressed='true']")?.textContent).not.toContain("Stop selecting");
+  expect(btn("Select element")).toBeTruthy();
+});
+
+it("pauses reload during inspection and accepts Escape even before the iframe has focus", async () => {
+  vi.useFakeTimers();
+  mocks.invoke.mockResolvedValue([{ name: "index.html", isDir: false, size: 23, mtimeMs: 1 }]);
+  await openReadyPreview();
+  await click(btn("Select element"));
+  const before = mocks.invoke.mock.calls.length;
+  await act(async () => { await vi.advanceTimersByTimeAsync(3500); });
+  expect(mocks.invoke).toHaveBeenCalledTimes(before);
+  await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+  expect(btn("Select element").disabled).toBe(false);
+  expect(mocks.invoke.mock.calls.length).toBeGreaterThan(before);
+  expect(mocks.insert).not.toHaveBeenCalled();
+});

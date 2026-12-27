@@ -1,5 +1,10 @@
 .vp-root { display: grid; gap: 12px; grid-template-columns: minmax(0,1fr); }
 .vp-root p, .vp-controls code, .vp-controls label { font-size: 13px; line-height: 1.6; color: var(--color-text-secondary); }
+.vp-root [role="status"] { overflow-wrap:anywhere; }
+.vp-selection { padding:10px 12px; border:1px solid var(--color-border-button-default); border-radius:8px; font-size:13px; line-height:1.6; }
+.vp-selection span, .vp-selection summary { color:var(--color-text-secondary); }
+.vp-selection span { margin-inline-start:8px; }
+.vp-selection summary { cursor:pointer; }
 .vp-root [role="alert"] { color: var(--color-text-error-primary); }
 .vp-controls, .vp-controls button, .vp-controls label { display:flex; align-items:center; gap: 7px; flex-wrap:wrap; }
 .vp-controls button, .vp-controls textarea, .vp-controls select {

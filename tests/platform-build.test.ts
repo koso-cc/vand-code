@@ -4,12 +4,6 @@ import test from "node:test";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("Linux release installs the GBM development library before linking", () => {
-  const workflow = read(".github/workflows/release.yml");
-  const linuxJob = workflow.split("  build_linux:")[1].split("  build_windows:")[0];
-  assert.match(linuxJob, /sudo apt-get install[^\n]*\blibgbm-dev\b/);
-});
-
 test("Windows MSVC embeds the manifest for library tests as well as the application", () => {
   const build = read("src-tauri/build.rs");
   assert.match(build, /CARGO_CFG_TARGET_OS/);
@@ -26,18 +20,31 @@ test("Windows MSVC embeds the manifest for library tests as well as the applicat
   assert.match(manifest, /publicKeyToken="6595b64144ccf1df"/);
 });
 
-test("Windows keeps explicit Rust coverage: release runs the lib suite, the artifact workflow compiles every target", () => {
-  // windows-latest cannot load the computer-use test EXEs (0xc0000139), so
-  // build-windows-artifact.yml is deliberately compile-only — it must still
-  // compile the integration targets, and it must not hide failures with
-  // continue-on-error. release.yml keeps executing the lib tests on Windows.
-  // Keep this split in sync with both workflow comments.
-  const release = read(".github/workflows/release.yml");
-  assert.match(release, /run: cargo test --manifest-path src-tauri\/Cargo\.toml --lib/);
-  assert.doesNotMatch(release, /continue-on-error: true/);
+test("Windows artifact workflow compiles every Rust target and emits the installer and portable ZIP", () => {
+  // The manually dispatched artifact workflow is the current Windows package
+  // path. Compile all test targets because the computer-use test EXEs do not
+  // load on windows-latest, and never hide a failed compile.
   const artifact = read(".github/workflows/build-windows-artifact.yml");
   assert.match(artifact, /run: cargo test --manifest-path src-tauri\/Cargo\.toml --tests --no-run/);
+  assert.match(artifact, /VandCode-\$version-windows-x64\.zip/);
+  assert.match(artifact, /Compress-Archive/);
+  for (const resource of ["codex-runtime/bin/codex.exe", "licenses/CC-GUI.txt", "licenses/Codex-LICENSE.txt", "agent-catalogs/agency-agents/manifest.json"]) {
+    assert.ok(artifact.includes(resource), `Missing portable resource: ${resource}`);
+  }
+  assert.match(artifact, /SHA256SUMS\.txt/);
   assert.doesNotMatch(artifact, /continue-on-error: true/);
+});
+
+test("Windows portable ZIP stages configured resources and Mac artifacts carry SHA-256 files", () => {
+  const artifact = read(".github/workflows/build-windows-artifact.yml");
+  assert.match(artifact, /Get-Content "src-tauri\/tauri\.conf\.json"/);
+  assert.match(artifact, /Get-Content "src-tauri\/tauri\.windows\.conf\.json"/);
+  assert.match(artifact, /Get-ChildItem -LiteralPath \$source/);
+  assert.match(artifact, /codex-runtime\/bin\/codex\.exe/);
+  const mac = read(".github/workflows/macos.yml");
+  assert.match(mac, /shasum -a 256 artifacts\/VandCode-\*-macos-/);
+  assert.match(mac, /SHA256SUMS-macos-/);
+  assert.match(mac, /path:\s*\|\s*artifacts\/VandCode-/);
 });
 
 // Packaged builds apply their CSP plus a build step that tags every inline
@@ -74,11 +81,9 @@ test("Windows bundling seeds the NSIS cache instead of relying on tauri-bundler'
   assert.match(script, /Join-Path \$env:LOCALAPPDATA 'tauri'/);
   assert.match(script, /Plugins\\x86-unicode\\additional\\nsis_tauri_utils\.dll/);
 
-  for (const file of [".github/workflows/release.yml", ".github/workflows/build-windows-artifact.yml"]) {
-    const workflow = read(file);
-    const prefetch = workflow.indexOf("scripts/prefetch-tauri-nsis.ps1");
-    const bundle = workflow.indexOf("--bundles nsis");
-    assert.ok(prefetch > 0, `${file} must run scripts/prefetch-tauri-nsis.ps1`);
-    assert.ok(bundle > prefetch, `${file} must seed NSIS before the bundling step`);
-  }
+  const workflow = read(".github/workflows/build-windows-artifact.yml");
+  const prefetch = workflow.indexOf("scripts/prefetch-tauri-nsis.ps1");
+  const bundle = workflow.indexOf("--bundles nsis");
+  assert.ok(prefetch > 0, "build-windows-artifact.yml must run scripts/prefetch-tauri-nsis.ps1");
+  assert.ok(bundle > prefetch, "build-windows-artifact.yml must seed NSIS before the bundling step");
 });
