@@ -4,7 +4,9 @@ const zh = {
   mediaBusy:"正在处理其他素材，请稍后再试。",
   title:"创作画布", back:"返回编程", untitled:"新画布", newBoard:"新建画布", rename:"重命名", removeBoard:"删除画布",
   boardName:"画布名称", confirmDelete:"删除当前画布？素材与生成记录将保留。", saved:"本机已保存",
-  saveError:"本地保存失败。请腾出存储空间并重试，暂停提交新任务。", damaged:"画布数据无法读取，已保留原数据并暂停修改。",
+  saving:"正在保存…", saveFailed:"保存失败", saveError:"画布保存失败。请重试保存后再提交新任务。", retrySave:"重试保存",
+  loadCanvas:"正在读取画布…", loadError:"无法读取或迁移画布。请重试，读取成功后即可继续编辑。", retryLoad:"重试读取",
+  damaged:"画布数据无法读取，已保留原数据并暂停修改。", recovered:"已从上一份本地快照恢复。较新的编辑和任务记录可能缺失，请先核对生成记录及用量。",
   retry:"重试", close:"关闭", cancel:"取消", add:"添加到画布", addPrompt:"添加提示词", addImage:"添加图片节点", addVideo:"添加视频节点",
   prompt:"提示词", image:"图片", video:"视频", audio:"音频", music:"音乐", asset:"素材", group:"编组", ungroup:"取消编组",
   promptHint:"描述画面、构图、光线或运动…", extra:"补充描述", reference:"参考图", noPrompt:"请填写提示词", missing:"请先生成已连接的图片，或断开这条连线。",
@@ -19,7 +21,7 @@ const zh = {
   import:"导入素材", export:"另存为", library:"素材库", prompts:"提示词库", savePrompt:"收藏提示词", history:"生成记录", use:"使用", remove:"删除",
   undo:"撤销", redo:"重做", copy:"复制", paste:"粘贴", duplicate:"创建副本", fit:"适应画布", zoomIn:"放大", zoomOut:"缩小",
   reconnect:"正在恢复连接", queued:"排队中", sending:"提交中", running:"生成中", expired:"任务已过期", completed:"已完成",
-  failed:"操作失败，请检查模型及参数。", uncertain:"受理状态未知，请先核对用量，避免重复扣费。",
+  failed:"操作失败，请检查模型及参数。", uncertain:"受理状态未知，请先核对用量，避免重复扣费。", directorRun:"AI 分镜导演", cancelled:"已取消",
   access:"分组或授权不可用，请检查设备授权。", funds:"可用余额不足。", limit:"请求过于频繁，稍后再试。", large:"文件超出大小限制。", invalid:"参数或素材格式不受支持。",
   readError:"无法读取本地素材。", busy:"此画布有未完成的任务。", result:"查看结果", disconnect:"断开连线", restore:"按原参数新建节点",
   pick:"选择节点编辑参数，或从工具栏添加内容。", importHint:"导入本地图片或 MP4 视频。图片可连到生成节点。", preview:"预览",
@@ -30,7 +32,10 @@ const zh = {
 const en:typeof zh = {
   mediaBusy:"Busy processing other media. Try again shortly.",
   title:"Creative canvas",back:"Back to code",untitled:"New canvas",newBoard:"New canvas",rename:"Rename",removeBoard:"Delete canvas",boardName:"Canvas name",
-  confirmDelete:"Delete this canvas? Assets and job history will be kept.",saved:"Saved locally",saveError:"Local save failed. Free up space and retry before submitting new jobs.",damaged:"Cannot read this canvas. Your original data is preserved. Editing is paused.",
+  confirmDelete:"Delete this canvas? Assets and job history will be kept.",saved:"Saved locally",
+  saving:"Saving…",saveFailed:"Save failed",saveError:"Could not save the canvas. Retry saving before submitting new jobs.",retrySave:"Retry save",
+  loadCanvas:"Loading canvas…",loadError:"Could not load or migrate the canvas. Retry to continue editing.",retryLoad:"Retry loading",
+  damaged:"Cannot read this canvas. Your original data is preserved. Editing is paused.",recovered:"Restored the previous local snapshot. Recent edits and jobs may be missing. Check your job history and usage.",
   retry:"Retry",close:"Close",cancel:"Cancel",add:"Add to canvas",addPrompt:"Add a prompt",addImage:"Add an image node",addVideo:"Add a video node",
   prompt:"Prompt",image:"Image",video:"Video",audio:"Audio",music:"Music",asset:"Asset",group:"Group",ungroup:"Ungroup",promptHint:"Describe the scene, lighting or motion…",
   extra:"Additional prompt",reference:"Reference",noPrompt:"Enter a prompt",missing:"Generate the connected image first, or remove the connection.",
@@ -44,7 +49,7 @@ const en:typeof zh = {
   import:"Import media",export:"Save as",library:"Assets",prompts:"Prompts",savePrompt:"Save prompt",history:"Jobs",use:"Use",remove:"Delete",
   undo:"Undo",redo:"Redo",copy:"Copy",paste:"Paste",duplicate:"Duplicate",fit:"Fit canvas",zoomIn:"Zoom in",zoomOut:"Zoom out",
   reconnect:"Reconnecting",queued:"Queued",sending:"Submitting",running:"Generating",expired:"Expired",completed:"Completed",
-  failed:"Operation failed. Check model and settings.",uncertain:"Submission unconfirmed. Check usage before submitting again.",
+  failed:"Operation failed. Check model and settings.",uncertain:"Submission unconfirmed. Check usage before submitting again.",directorRun:"AI Storyboard Director",cancelled:"Cancelled",
   access:"Group or authorization unavailable. Check device access.",funds:"Insufficient balance.",limit:"Rate limited. Retry later.",large:"File too large.",invalid:"Unsupported parameters or file type.",
   readError:"Cannot read local asset.",busy:"This canvas has active jobs.",result:"View result",disconnect:"Disconnect",restore:"New node with these settings",
   pick:"Select a node to edit it or add one from the toolbar.",importHint:"Import local images or MP4 videos. Images can connect to generation nodes.",preview:"Preview",
@@ -52,6 +57,14 @@ const en:typeof zh = {
   historyHint:"A new generation is a new paid job. Check the previous charge first.",deleteHistory:"Remove record",noMatch:"This model is no longer available.",
   linkMissing:"Could not restore a reference image.",clear:"Clear",ready:"Ready",useImage:"Use for video",badInput:"Select an available group and model first."
 };
-for (const [lang,copy] of Object.entries({zh,en,ko:{...en,title:"창작 캔버스",back:"코드로 돌아가기",prompt:"프롬프트",image:"이미지",video:"동영상",audio:"오디오",music:"음악",generate:"생성",cancel:"취소",confirm:"확인 후 생성",paid:"유료 작업 제출",privacy:"프롬프트, 설정 및 참조 이미지가 전송됩니다. 최종 요금은 Vand 청구 내역을 확인하세요."}})){
+const ko: typeof zh = {
+  ...en, title:"창작 캔버스",back:"코드로 돌아가기",prompt:"프롬프트",image:"이미지",video:"동영상",audio:"오디오",music:"음악",
+  generate:"생성",cancel:"취소",confirm:"확인 후 생성",paid:"유료 작업 제출",privacy:"프롬프트, 설정 및 참조 이미지가 전송됩니다. 최종 요금은 Vand 청구 내역을 확인하세요.",
+  saved:"로컬에 저장됨",saving:"저장 중…",saveFailed:"저장 실패",saveError:"캔버스를 저장하지 못했습니다. 새 작업을 제출하기 전에 저장을 다시 시도하세요.",retrySave:"저장 다시 시도",
+  loadCanvas:"캔버스 불러오는 중…",loadError:"캔버스를 불러오거나 이전하지 못했습니다. 편집을 계속하려면 다시 시도하세요.",retryLoad:"다시 불러오기",
+  damaged:"캔버스 데이터를 읽을 수 없습니다. 원본은 보존되며 편집은 일시 중지됩니다.",recovered:"이전 로컬 스냅샷에서 복구했습니다. 최근 편집 내용과 작업이 누락되었을 수 있으니 작업 기록과 사용량을 확인하세요.",
+  directorRun:"AI 스토리보드 감독",cancelled:"취소됨",sending:"제출 중",completed:"완료",uncertain:"접수 여부가 확인되지 않았습니다. 다시 제출하기 전에 사용량을 확인하세요.",
+};
+for (const [lang,copy] of Object.entries({zh,en,ko})){
   i18n.addResourceBundle(lang,"vandCanvas",copy,true,true);
 }

@@ -97,6 +97,7 @@ describe("VAND usage", () => {
     expect(usageTrend({ daily_usage: daily })?.map((day) => day.date)).toEqual([
       "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18",
     ]);
+    expect(usageTrend({ daily_usage: daily }, 31)).toHaveLength(9);
     expect(daily[0].date).toBe("2026-12-18");
     expect(usageTrend({ daily_usage: [{ date: "2026-02-31" }, { date: "invalid" }] })).toEqual([]);
   });

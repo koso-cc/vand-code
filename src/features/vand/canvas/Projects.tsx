@@ -12,9 +12,9 @@ export function Projects({studio,close}:{studio:Studio;close:()=>void}){
   const [search,query]=useState(""),[filter,scope]=useState("allBoards");
   const boards=lib.boards.filter(b=>(filter==="showArchive"?b.archived:!b.archived&&(filter!=="showFavorites"||b.favorite))
     &&b.name.toLowerCase().includes(search.trim().toLowerCase()));
-  function change(b:Board){
+  function change(id:string,patch:Pick<Partial<Board>,"archived"|"favorite">){
     const v=studio.lib();
-    studio.save({...v,boards:v.boards.map(x=>x.id===b.id?b:x)});
+    studio.save({...v,boards:v.boards.map(b=>b.id===id?{...b,...patch}:b)});
   }
   function copy(b:Board){
     const v=studio.lib();
@@ -31,12 +31,12 @@ export function Projects({studio,close}:{studio:Studio;close:()=>void}){
       <button key={f} aria-pressed={filter===f} onClick={()=>scope(f)}>{t(f)}</button>)}</div>
     {!boards.length&&<p>{t("noProjects")}</p>}
     {boards.map(b=><div className="vt-bar" key={b.id}>
-      <button className="vt-project" onClick={()=>{studio.save({...lib,current:b.id});close()}}>{b.name||t("untitled")}</button>
+      <button className="vt-project" onClick={()=>{studio.save({...studio.lib(),current:b.id});close()}}>{b.name||t("untitled")}</button>
       <button aria-label={t("favoriteBoard")} title={t("favoriteBoard")} aria-pressed={!!b.favorite}
-        onClick={()=>change({...b,favorite:!b.favorite})}><Star/></button>
+        onClick={()=>change(b.id,{favorite:!b.favorite})}><Star/></button>
       <button aria-label={t("projectCopy")} title={t("projectCopy")} onClick={()=>copy(b)}><Copy/></button>
       <button aria-label={t(b.archived?"restoreBoard":"archiveBoard")} title={t(b.archived?"restoreBoard":"archiveBoard")}
-        onClick={()=>change({...b,archived:!b.archived})}>{b.archived?<ArchiveRestore/>:<Archive/>}</button>
+        onClick={()=>change(b.id,{archived:!b.archived})}>{b.archived?<ArchiveRestore/>:<Archive/>}</button>
     </div>)}
   </Modal>;
 }

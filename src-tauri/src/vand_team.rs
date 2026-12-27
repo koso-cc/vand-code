@@ -6,6 +6,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 type Result<T> = std::result::Result<T, &'static str>;
+static TEAM_OPERATIONS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 #[derive(Debug, Serialize)]
 pub(crate) struct Base {
@@ -147,11 +148,14 @@ pub(crate) async fn vand_team_tree(
     workspace: String,
     email: String,
     commit: String,
+    run_id: String,
 ) -> Result<Tree> {
     let db = state.db.clone();
     let sink = state.sink.clone();
     tokio::task::spawn_blocking(move || {
         authorize(&email)?;
+        if !valid_run_id(&run_id) { return Err("register"); }
+        let _operation = TEAM_OPERATIONS.lock();
         let parent: String = db.read().query_row(
             "SELECT id FROM workspaces WHERE path=?1 AND kind IS NULL AND (meta IS NULL OR json_type(meta,'$.wsl') IS NULL)",
             [&workspace], |row| row.get(0)
@@ -159,7 +163,9 @@ pub(crate) async fn vand_team_tree(
         let branch = format!("vand-{}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
         let mut tree = checkout(Path::new(&workspace), &crate::paths::app_home(), &commit, &branch)?;
         if tree.issue.is_none() {
-            let meta = serde_json::json!({"worktree": {"branch": branch, "baseRef": commit}});
+            let meta = serde_json::json!({"worktree": {
+                "branch": branch, "baseRef": commit, "vandRun": run_id, "vandOwner": email
+            }});
             if crate::history::reader::add_workspace_inner(
                 &db, &sink, &tree.path, Some(meta), Some("worktree".into()), Some(parent)
             ).is_err() { tree.issue = Some("register"); }
@@ -170,6 +176,9 @@ pub(crate) async fn vand_team_tree(
 
 #[cfg(any(windows, unix))]
 mod changes;
+
+#[cfg(any(windows, unix))]
+mod cleanup;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct Preview {
@@ -222,9 +231,29 @@ pub(crate) async fn vand_team_apply(
 }
 
 fn is_vand_branch(branch: &str) -> bool {
-    branch
-        .strip_prefix("vand-")
-        .is_some_and(|suffix| suffix.len() == 16 && suffix.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    branch.strip_prefix("vand-").is_some_and(|suffix| {
+        suffix.len() == 16
+            && suffix
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+
+fn valid_run_id(run_id: &str) -> bool {
+    uuid::Uuid::parse_str(run_id).is_ok_and(|id| id.hyphenated().to_string() == run_id)
+}
+
+#[derive(Debug, Default, Serialize)]
+pub(crate) struct CleanupReport {
+    removed: Vec<String>,
+    issues: Vec<CleanupIssue>,
+}
+
+#[derive(Debug, Serialize)]
+struct CleanupIssue {
+    branch: String,
+    reason: &'static str,
+    stage: &'static str,
 }
 
 #[tauri::command]
@@ -233,69 +262,35 @@ pub(crate) async fn vand_team_cleanup(
     workspace: String,
     email: String,
     branches: Vec<String>,
-) -> Result<Vec<String>> {
-    if branches.is_empty() || branches.len() > 8 || branches.iter().any(|b| !is_vand_branch(b)) {
-        return Err("branch");
-    }
-    let db = state.db.clone();
-    let processes = state.processes.clone();
-    tokio::task::spawn_blocking(move || {
-        authorize(&email)?;
-        let home = crate::paths::app_home();
-        let (repo, base) = inspect(Path::new(&workspace), &home)?;
-        let worktrees_dir = PathBuf::from(&base.directory);
-        let parent: String = db
-            .read()
-            .query_row(
-                "SELECT id FROM workspaces WHERE path=?1 AND kind IS NULL AND (meta IS NULL OR json_type(meta,'$.wsl') IS NULL)",
-                [&workspace],
-                |row| row.get(0),
+    commit: String,
+    run_id: String,
+) -> Result<CleanupReport> {
+    #[cfg(any(windows, unix))]
+    {
+        let db = state.db.clone();
+        let processes = state.processes.clone();
+        tokio::task::spawn_blocking(move || {
+            authorize(&email)?;
+            let _operation = TEAM_OPERATIONS.lock();
+            cleanup::run(
+                &db,
+                Path::new(&workspace),
+                &crate::paths::app_home(),
+                &email,
+                &commit,
+                &run_id,
+                &branches,
+                || processes.active_run_count() != 0,
             )
-            .map_err(|_| "repository")?;
-        if processes.active_run_count() > 0 {
-            return Err("busy");
-        }
-        let mut cleaned = Vec::new();
-        for branch in branches {
-            let target = worktrees_dir.join(&branch);
-            let target_str = target.to_str().ok_or("location")?;
-            let registered_id: Option<String> = db
-                .read()
-                .query_row(
-                    "SELECT id FROM workspaces WHERE path=?1 AND parent_id=?2 AND kind='worktree' AND json_extract(meta,'$.worktree.branch')=?3",
-                    rusqlite::params![target_str, parent, branch],
-                    |row| row.get(0),
-                )
-                .ok();
-            if registered_id.is_none() && !target.exists() {
-                continue;
-            }
-            if target.exists() {
-                local(&target)?;
-                if std::fs::remove_dir_all(&target).is_err() {
-                    return Err("io");
-                }
-            }
-            if let Ok(wt) = repo.find_worktree(&branch) {
-                let mut opts = git2::WorktreePruneOptions::new();
-                opts.valid(true).working_tree(true);
-                let _ = wt.prune(Some(&mut opts));
-            }
-            if let Ok(mut git_branch) = repo.find_branch(&branch, git2::BranchType::Local) {
-                let _ = git_branch.delete();
-            }
-            if let Some(ws_id) = registered_id {
-                let _ = db
-                    .0
-                    .lock()
-                    .execute("DELETE FROM workspaces WHERE id=?1 AND parent_id=?2 AND kind='worktree'", rusqlite::params![ws_id, parent]);
-            }
-            cleaned.push(branch);
-        }
-        Ok(cleaned)
-    })
-    .await
-    .map_err(|_| "io")?
+        })
+        .await
+        .map_err(|_| "io")?
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = (state, workspace, email, branches, commit, run_id);
+        Err("unsupported")
+    }
 }
 
 async fn team_changes(
@@ -312,6 +307,7 @@ async fn team_changes(
         let db = state.db.clone();
         tokio::task::spawn_blocking(move || {
             authorize(&email)?;
+            let _operation = TEAM_OPERATIONS.lock();
             let request = changes::Request {
                 workspace,
                 email,

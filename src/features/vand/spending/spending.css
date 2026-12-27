@@ -1,0 +1,142 @@
+.vc-spending .vc-spending-title {
+  margin-bottom: 8px;
+}
+
+.vc-spending .vc-spending-note {
+  margin-bottom: 10px;
+  color: var(--sub);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.vc-spending .vc-spending-periods {
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.vc-spending .vc-spending-details {
+  margin: 14px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.vc-spending-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.vc-spending-details summary:focus-visible,
+.vc-spending .vc-budget input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.vc-spending .vc-spending-details p {
+  margin: 8px 0 4px;
+}
+
+.vc-spending .vc-spending-details button {
+  color: var(--accent);
+}
+
+.vc-spending .vc-spending-budget-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  align-items: start;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.vc-spending .vc-budget {
+  margin: 0;
+  min-width: 0;
+}
+
+.vc-spending .vc-budget [role="status"] {
+  overflow-wrap: anywhere;
+}
+
+.vc-spending .vc-budget input {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-spending .vc-budget label,
+.vc-spending .vc-budget .vc-section-heading {
+  flex-wrap: wrap;
+}
+
+.vc-spending .vc-spending-missing-track {
+  background: repeating-linear-gradient(135deg, var(--line) 0 1px, var(--hint) 1px 5px);
+}
+
+.vc-spending .vc-trend-track .vc-spending-credit {
+  background: var(--positive);
+}
+
+.vc-spending-budget-alert {
+  display: block;
+}
+
+@media (max-width: 400px) {
+  .vc-spending .vc-trend {
+    gap: 4px;
+  }
+
+  .vc-spending .vc-trend-day small {
+    overflow-wrap: anywhere;
+  }
+}
+
+.vc-spending .vc-spending-metrics,
+.vc-spending .vc-spending-model-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.vc-spending .vc-spending-month-trend {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vc-spending-models {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vc-spending-models li {
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--hint);
+  overflow-wrap: anywhere;
+}
+
+.vc-spending .vc-spending-model-metrics {
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vc-spending-model-metrics dt {
+  color: var(--sub);
+  font-size: 11px;
+}
+
+@media (max-width: 400px) {
+  .vc-spending .vc-spending-metrics,
+  .vc-spending .vc-spending-model-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vc-spending .vc-spending-month-trend {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}

@@ -368,6 +368,7 @@ describe("sequential batch execution", () => {
     let accepted!: (value: { taskId: string }) => void;
     native.mockImplementationOnce(() => new Promise(resolve => { accepted = resolve; }));
     const result = runBatch(context.studio, context.plan, context.currentPlan, context.costs, context.controller.signal, vi.fn(), "test-batch-permit");
+    await vi.waitFor(() => expect(native).toHaveBeenCalledTimes(1));
     context.controller.abort();
     accepted({ taskId: "first" });
     expect((await result).status).toBe("stopped");

@@ -7,7 +7,7 @@ import type { Profile } from "../billing";
 import { Blueprints } from "./Blueprints";
 import { blueprintCopy } from "./blueprints.copy";
 import { directorCopy } from "./director-copy";
-import type { Board } from "./studio";
+import { createStudio, type Board, type Studio } from "./studio";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -23,6 +23,7 @@ const onCreate = vi.fn<(board: Board) => void>();
 const close = vi.fn();
 let container: HTMLDivElement;
 let root: Root;
+let studio: Studio;
 
 function bridge(plan: () => unknown = () => draft) {
   mockedInvoke.mockImplementation(async command => {
@@ -43,11 +44,13 @@ beforeEach(async () => {
     close: { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute("open"); } },
   });
   await i18n.changeLanguage("en");
+  localStorage.clear();
+  studio = createStudio(profile.email, "Default");
   container = document.createElement("div");
   container.className = "va-root";
   document.body.appendChild(container);
   root = createRoot(container);
-  await act(async () => { root.render(<Blueprints profile={profile} onCreate={onCreate} close={close}/>); });
+  await act(async () => { root.render(<Blueprints profile={profile} studio={studio} onCreate={onCreate} close={close}/>); });
 });
 
 afterEach(() => {
@@ -111,6 +114,21 @@ describe("AI Storyboard Director", () => {
     expect(mockedInvoke).toHaveBeenCalledTimes(3);
   });
 
+  it("blocks a paid draft after a journal failure and retries storage without sending", async () => {
+    await ready();
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("disk full"); });
+    await click(copy.request);
+    expect(mockedInvoke.mock.calls.map(([name]) => name)).toEqual(["vand_models", "vand_plaza"]);
+    expect(button(copy.request).disabled).toBe(true);
+    write.mockRestore();
+    await click("Retry save");
+    expect(button(copy.request).disabled).toBe(false);
+    expect(mockedInvoke).toHaveBeenCalledTimes(2);
+    await click(copy.request);
+    expect(mockedInvoke).toHaveBeenCalledTimes(3);
+    expect(studio.lib().directorRuns?.[0].status).toBe("completed");
+  });
+
   it("leaves the reviewed draft intact when a later request is declined or returns malformed data", async () => {
     await ready();
     await click(copy.request);
@@ -142,7 +160,7 @@ describe("AI Storyboard Director", () => {
     await ready();
     await click(copy.request);
     expect(container.textContent).toContain(copy.pending);
-    await act(async () => { root.render(<Blueprints profile={{ ...profile, email: "new@example.test" }}
+    await act(async () => { root.render(<Blueprints profile={{ ...profile, email: "new@example.test" }} studio={createStudio("new@example.test", "Default")}
       onCreate={onCreate} close={close}/>); });
     await act(async () => { finish(draft); });
     expect(button(copy.apply).disabled).toBe(true);

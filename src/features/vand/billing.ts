@@ -11,12 +11,15 @@ export type UsageSummary = {
   input_tokens?: number | null;
   output_tokens?: number | null;
   total_tokens?: number | null;
+  cost?: number | null;
   actual_cost?: number | null;
 };
 
 export type DailyUsagePoint = UsageSummary & {
   date: string;
 };
+
+export type ModelUsage = UsageSummary & { model: string };
 
 export type Usage = {
   isValid?: boolean;
@@ -39,6 +42,7 @@ export type Usage = {
     expires_at?: string | null;
   } | null;
   daily_usage?: DailyUsagePoint[] | null;
+  model_stats?: ModelUsage[] | null;
 };
 
 export const LOW_BALANCE_THRESHOLD = 5;
@@ -128,13 +132,13 @@ export function isAuthorizationFailure(error: unknown) {
   return /VandUnauthorized\b|VandNotLoggedIn\b|\bHTTP\s+401\b/i.test(String(error));
 }
 
-export function usageTrend(usage?: Usage) {
+export function usageTrend(usage?: Usage, days = 7) {
   if (!Array.isArray(usage?.daily_usage)) return undefined;
   return usage.daily_usage.filter((point) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(point.date)) return false;
+    if (typeof point?.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(point.date)) return false;
     const date = new Date(`${point.date}T00:00:00Z`);
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === point.date;
-  }).sort((left, right) => left.date.localeCompare(right.date)).slice(-7);
+  }).sort((left, right) => left.date.localeCompare(right.date)).slice(-days);
 }
 
 export function weeklyUsage(points?: DailyUsagePoint[]): UsageSummary | undefined {

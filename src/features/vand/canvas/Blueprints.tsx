@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowRight, Clapperboard, Film, Image, LayoutTemplate, Mic, Music2, Search, Sparkles, Type, X, type LucideIcon } from "lucide-react";
 import i18n from "@/lib/i18n";
 import type { Profile } from "../billing";
-import type { Board } from "./studio";
+import type { Board, Studio } from "./studio";
 import { Director } from "./Director";
 import { directorCopy } from "./director-copy";
 import {
@@ -28,10 +28,11 @@ const templateIcons: Record<BlueprintTemplate, LucideIcon> = {
 };
 const kindIcons = { prompt: Type, image: Image, video: Film, audio: Mic, music: Music2 };
 
-export function Blueprints({ onCreate, close, profile }: {
+export function Blueprints({ onCreate, close, profile, studio }: {
   onCreate: (board: Board) => void;
   close: () => void;
   profile?: Profile;
+  studio?: Studio;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -51,7 +52,7 @@ export function Blueprints({ onCreate, close, profile }: {
   const [search, setSearch] = useState("");
   const [brief, setBrief] = useState("");
   const submitted = useRef(false);
-  const mode = selectedMode === "director" && !profile ? "smart" : selectedMode;
+  const mode = selectedMode === "director" && (!profile || !studio) ? "smart" : selectedMode;
   const directorActive = mode === "director";
 
   const plan = useMemo(() => planBlueprint(brief, language, mode === "library" ? selected : undefined),
@@ -95,7 +96,7 @@ export function Blueprints({ onCreate, close, profile }: {
         <button type="button" aria-pressed={mode === "library"} onClick={() => setMode("library")}>
           <LayoutTemplate aria-hidden size={16}/>{t("library")}
         </button>
-        {profile && <button type="button" aria-pressed={directorActive} onClick={() => {
+        {profile && studio && <button type="button" aria-pressed={directorActive} onClick={() => {
           setDirectorOpened(true);
           setMode("director");
         }}>
@@ -103,9 +104,9 @@ export function Blueprints({ onCreate, close, profile }: {
         </button>}
       </div>
 
-      {profile && directorOpened && <div hidden={!directorActive}>
+      {profile && studio && directorOpened && <div hidden={!directorActive}>
         <Director key={JSON.stringify(profile)} active={directorActive} brief={brief} onBriefChange={setBrief}
-          profile={profile} language={language} onApply={createBoard} close={close}/>
+          profile={profile} studio={studio} language={language} onApply={createBoard} close={close}/>
       </div>}
       {!directorActive && <>
       <div className="vb-workspace">

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Clapperboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
 import i18n from "@/lib/i18n";
 import type { Profile } from "../billing";
 import { MAX_BLUEPRINT_BRIEF_LENGTH } from "./blueprints-core";
@@ -12,7 +13,8 @@ import {
   type DirectorDraft, type DirectorOffer, type DirectorShot,
 } from "./director-core";
 import { directorCopy } from "./director-copy";
-import type { Board } from "./studio";
+import type { Board, Studio } from "./studio";
+import "./copy";
 import "./director-panel.css";
 
 for (const [language, copy] of Object.entries(directorCopy)) {
@@ -28,7 +30,7 @@ const requestErrors = {
 type Notice = typeof requestErrors[keyof typeof requestErrors] | "cancelled" | "failed";
 type Catalog = { status: "loading" | "failed" } | { status: "loaded"; offers: DirectorOffer[] };
 
-export function Director({ active, brief, onBriefChange, profile, language, onApply, close }: {
+export function Director({ active, brief, onBriefChange, profile, language, onApply, close, studio }: {
   active: boolean;
   brief: string;
   onBriefChange: (brief: string) => void;
@@ -36,6 +38,7 @@ export function Director({ active, brief, onBriefChange, profile, language, onAp
   language: BlueprintLanguage;
   onApply: (board: Board) => void;
   close: () => void;
+  studio: Studio;
 }) {
   const { t } = useTranslation("vandDirector");
   const [shotCount, setShotCount] = useState(3);
@@ -48,6 +51,10 @@ export function Director({ active, brief, onBriefChange, profile, language, onAp
   const [notice, setNotice] = useState<Notice>();
   const requesting = useRef(false);
   const mounted = useRef(false);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const storageError = useStore(studio.state, state => state.error);
+  const saving = useStore(studio.state, state => state.saving);
   const canAuthorize = directorGroups(profile).length > 0;
 
   useEffect(() => {
@@ -72,7 +79,7 @@ export function Director({ active, brief, onBriefChange, profile, language, onAp
   const models = offers.filter(offer => offer.group === group);
   const offer = models.find(offer => offer.model === model);
   const price = offer && directorPrice(offer);
-  const canRequest = !!offer && isDirectorText(brief, MAX_BLUEPRINT_BRIEF_LENGTH);
+  const canRequest = !!offer && !storageError && isDirectorText(brief, MAX_BLUEPRINT_BRIEF_LENGTH);
   const reviewed = draft && parseDirectorDraft(draft);
 
   async function requestDraft() {
@@ -81,11 +88,11 @@ export function Director({ active, brief, onBriefChange, profile, language, onAp
     setBusy(true);
     setNotice(undefined);
     try {
-      const response = await invoke<unknown>("vand_director_plan", {
-        email: profile.email,
-        request: { brief: brief.trim(), group: offer.group, model: offer.model, shotCount, locale: language },
-      });
+      const request = { brief: brief.trim(), group: offer.group, model: offer.model, shotCount, locale: language };
+      const send = () => invoke<unknown>("vand_director_plan", { email: profile.email, request });
+      const response = await studio.runDirector(request, () => mounted.current && activeRef.current, send);
       if (!mounted.current) return;
+      if (response === undefined) return;
       if (response === null) {
         setNotice("cancelled");
         return;
@@ -145,6 +152,9 @@ export function Director({ active, brief, onBriefChange, profile, language, onAp
           price?.input && price.output ? t("tokenRate", { input: price.input, output: price.output }) :
             t("unavailableRate")}</p>}
         <p className="vd-note">{t("fee")}</p>
+        {storageError && <div className="vd-reload" role="alert"><p>{t("saveError", { ns: "vandCanvas" })}</p>
+          <button type="button" disabled={saving} onClick={() => void studio.retrySave()}>{t("retrySave", { ns: "vandCanvas" })}</button>
+        </div>}
         <button type="button" className="va-primary vd-request" disabled={!canRequest || busy}
           onClick={() => void requestDraft()}>
           <Clapperboard size={16} aria-hidden/>{t(draft ? "requestAgain" : "request")}

@@ -1,6 +1,6 @@
-import { memo, useCallback, useImperativeHandle, useState } from "react";
+import { lazy, Suspense, memo, useCallback, useImperativeHandle, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Archive, Contact, ArrowLeft, BookOpen, Bug, ClipboardList, FileCode2, GitFork, Images, ListChecks, PanelsTopLeft, Users, X } from "lucide-react";
+import { Monitor, Archive, Contact, ArrowLeft, BookOpen, Bug, ClipboardList, FileCode2, GitFork, Images, ListChecks, PanelsTopLeft, Users, X } from "lucide-react";
 import { Button } from "@/components/base/buttons/button";
 import { ModalShell } from "@/components/dialogs";
 import { sessionKey, useChatStore } from "@/features/chat/store";
@@ -15,7 +15,9 @@ import { HistoryPanel } from "./HistoryPanel";
 import { toolAvailable, tools, type ToolRef, type Command, type PanelRef } from "./commands";
 import "./toolbox.css";
 
-const icons = { memory: BookOpen, code: FileCode2, brief: Images, fix: Bug, test: ListChecks,
+const Preview = lazy(() => import("../preview/PreviewPanel").then(m => ({ default: m.PreviewPanel })));
+
+const icons = { live: Monitor, memory: BookOpen, code: FileCode2, brief: Images, fix: Bug, test: ListChecks,
   fork: GitFork, review: ClipboardList, team: Users, roles: Contact, backup: Archive };
 
 interface Props {
@@ -53,7 +55,7 @@ export const Toolbox = memo(function Toolbox({ profile, workspace, sessionId, su
     <Button variant="ghost" size="xs" className="vt-launch" leadingIcon={PanelsTopLeft} aria-haspopup="dialog"
       aria-expanded={!!page} onClick={() => open("tools")}>{t("tools")}</Button>
     {page && <ModalShell label={t(page)} onClose={close}
-      className="w-[min(44rem,calc(100vw-1.5rem))] max-h-[calc(100dvh_-_2rem)] overflow-y-auto">
+      className={page === "live" ? "w-[min(80rem,calc(100vw-1.5rem))] max-h-[calc(100dvh_-_2rem)] overflow-y-auto" : "w-[min(44rem,calc(100vw-1.5rem))] max-h-[calc(100dvh_-_2rem)] overflow-y-auto"}>
       <section className="vt-panel space-y-4 text-body-2-medium text-text-primary [overflow-wrap:anywhere]">
         <header className="flex items-center gap-2">
           {page !== "tools" && <Button variant="ghost" size="small" iconOnly leadingIcon={ArrowLeft}
@@ -76,6 +78,7 @@ export const Toolbox = memo(function Toolbox({ profile, workspace, sessionId, su
         {page === "team" && <p role="status">{t("noTeam")}</p>}
         {page === "memory" && <MemoryPanel {...props} />}
         {page === "code" && <NavigatePanel {...props} />}
+        {page === "live" && <Suspense fallback={<p role="status">…</p>}><Preview {...props}/></Suspense>}
         {page === "brief" && <BriefPanel {...props} />}
         {page === "backup" && <BackupPanel {...props} />}
         {page === "roles" && <RoleTemplates {...props} />}

@@ -84,6 +84,10 @@ describe("VAND isolated team", () => {
     expect(useChatStore.getState().active).toBe(parent);
     expect(useChatStore.getState().drafts["codex/parent"]).toBe("untouched");
     expect(board().rows.map(r => r.sessionId)).toEqual(["session-1", "session-2"]);
+    expect(restoreTeam(key)?.runId).toEqual(board().runId);
+    expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "vand_team_tree").map(([, args]) => args)).toEqual(
+      tasks.map(() => ({ workspace: source.workspace, email: profile.email, commit: base.commit, runId: board().runId })),
+    );
     expect(localStorage.getItem(key)).not.toMatch(/private|run-1/);
     expect(restoreTeam(key)?.rows[0].status).toBe("unknown");
     expect(restoreTeam(teamKey({ ...source, profile: { ...profile, email: "other" } }))).toBeUndefined();

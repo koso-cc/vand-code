@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sha256Hex } from "@/lib/sha256";
 import type { Profile, Usage } from "./billing";
 
 const mocks = vi.hoisted(() => ({
@@ -36,12 +37,17 @@ const legacy: Profile = { email: profile.email, group_id: 35, group_name: "多�
 const usage: Usage = {
   balance: 12.5, isValid: true,
   usage: {
-    today: { actual_cost: 0.5, requests: 3, total_tokens: 300 },
+    today: { cost: 4, actual_cost: 0.5, requests: 3, total_tokens: 300 },
     total: { actual_cost: 9.5, requests: 40, total_tokens: 9000 },
   },
   daily_usage: [
     { date: "2026-12-23", actual_cost: 1.25, requests: 2, total_tokens: 100 },
     { date: "2026-12-24", actual_cost: 0.5, requests: 3, total_tokens: 300 },
+  ],
+  model_stats: [
+    { model: "vendor/free-model", cost: 3, actual_cost: 0, requests: 2, total_tokens: 30 },
+    { model: "vendor/paid-model", cost: 4, actual_cost: 2, requests: 10, total_tokens: 300 },
+    { model: "vendor/unknown-actual", cost: 9, requests: 1 },
   ],
 };
 
@@ -52,6 +58,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-24T12:00:00Z"));
   vi.clearAllMocks();
+  localStorage.clear();
   mocks.state.bySession = {};
   mocks.invoke.mockImplementation((command: string) => {
     if (command === "vand_usage") return Promise.resolve(usage);
@@ -101,6 +108,21 @@ async function click(element: HTMLElement) {
 function calls(command: string) {
   return mocks.invoke.mock.calls.filter(([name]) => name === command);
 }
+
+async function typeBudget(scope: HTMLElement, text: string) {
+  const input = scope.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function saveBudget(scope: HTMLElement, text: string) {
+  await click(button("Set amount", scope));
+  await typeBudget(scope, text);
+  await click(button("Save", scope));
+}
+
 
 describe("Account center", () => {
   it("shows the installed build version in the account footer", async () => {
@@ -152,29 +174,209 @@ describe("Account center", () => {
     expect(document.querySelector(".vc-trend-figure .vc-copy")).toBeNull();
   });
 
-  it("keeps device reminders optional, validates cents and flags the exact threshold", async () => {
+it("keeps both budget periods local, validates cents and flags the exact threshold", async () => {
     await renderCenter();
-    await click(button("Set amount"));
-    const input = document.querySelector<HTMLInputElement>(".vc-budget input")!;
-    async function type(text: string) {
-      await act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-    }
-    await type("0.009");
-    await click(button("Save"));
-    expect(document.querySelector(".vc-budget [role=alert]")).not.toBeNull();
-    await type("0.5");
-    await click(button("Save"));
-    expect(document.querySelector(".vc-budget .is-over")).not.toBeNull();
+    const [daily, monthly] = document.querySelectorAll<HTMLElement>(".vc-budget");
+    await click(button("Set amount", daily));
+    await typeBudget(daily, "0.009");
+    await click(button("Save", daily));
+    expect(daily.querySelector("[role=alert]")).not.toBeNull();
+
+    await typeBudget(daily, "0.50");
+    await click(button("Save", daily));
+    expect(daily.querySelector(".is-over")?.textContent).toContain("Daily alert reached");
     expect(document.querySelector(".vc-account")?.textContent).toContain("Daily alert reached");
-    expect(localStorage.getItem("vand.localDailyBudget.usd.v1")).toBe("0.5");
-    await click(button("Edit", document.querySelector(".vc-budget")!));
-    await click(button("Disable"));
-    expect(localStorage.getItem("vand.localDailyBudget.usd.v1")).toBeNull();
-    expect(document.querySelector(".vc-budget .is-over")).toBeNull();
+    expect(daily.querySelector("progress")?.value).toBe(0.5);
+
+    await saveBudget(monthly, "2.00");
+    expect(monthly.querySelector("progress")?.value).toBe(1.75);
+    expect(monthly.querySelector("progress")?.max).toBe(2);
+    expect(monthly.querySelector(".is-over")).toBeNull();
+    expect(monthly.textContent).toContain("actual charges reported for this month");
+
+    await click(button("Edit", daily));
+    await click(button("Disable", daily));
+    expect(daily.querySelector(".is-over")).toBeNull();
+    expect(daily.querySelector("progress")).toBeNull();
+
+    await click(button("Edit", monthly));
+    await typeBudget(monthly, "1.75");
+    await click(button("Save", monthly));
+    expect(monthly.querySelector(".is-over")?.textContent).toContain("Reported monthly spend reached");
+    expect(document.querySelector(".vc-account")?.textContent).toContain("Monthly alert reached");
     expect(calls("vand_usage")).toHaveLength(1);
+  });
+
+  it("isolates saved budgets, drafts and pending usage by account", async () => {
+    localStorage.setItem("vand.localDailyBudget.usd.v1", "0.25");
+    await renderCenter();
+    let [daily, monthly] = document.querySelectorAll<HTMLElement>(".vc-budget");
+    expect(daily.querySelector("progress")).toBeNull();
+    await saveBudget(daily, "0.50");
+    await saveBudget(monthly, "1.75");
+    const hash = sha256Hex(profile.email);
+    expect(localStorage.getItem("vand.spendingBudget.usd.v1.daily." + hash)).toBe("0.5");
+    expect(localStorage.getItem("vand.spendingBudget.usd.v1.monthly." + hash)).toBe("1.75");
+    expect(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).some((key) => key?.includes(profile.email))).toBe(false);
+    await click(button("Edit", daily));
+    await typeBudget(daily, "10.00");
+    let finish: (value: Usage) => void = () => {};
+    mocks.invoke.mockReturnValueOnce(new Promise<Usage>((resolve) => { finish = resolve; }));
+    await click(button("Refresh usage"));
+
+    mocks.invoke.mockResolvedValue({ usage: { today: { actual_cost: 0 } } });
+    await renderCenter({ ...profile, email: "other@example.com" });
+    [daily, monthly] = document.querySelectorAll<HTMLElement>(".vc-budget");
+    expect(daily.querySelector("input")).toBeNull();
+    expect(daily.querySelector("progress")).toBeNull();
+    expect(monthly.querySelector("progress")).toBeNull();
+    await act(async () => { finish(usage); });
+    expect(document.querySelector(".vc-usage-grid dd")?.textContent).toBe("$0.00");
+
+    mocks.invoke.mockResolvedValue(usage);
+    await renderCenter({ ...profile, email: profile.email.toUpperCase() });
+    [daily, monthly] = document.querySelectorAll<HTMLElement>(".vc-budget");
+    expect(daily.querySelector("progress")?.max).toBe(0.5);
+    expect(monthly.querySelector("progress")?.max).toBe(1.75);
+    expect(localStorage.getItem("vand.localDailyBudget.usd.v1")).toBe("0.25");
+  });
+
+  it("uses only reported month dates and keeps standard amounts separate from actual spend", async () => {
+    mocks.invoke.mockResolvedValue({
+      ...usage,
+      daily_usage: [
+        { date: "2026-11-30", actual_cost: 7 },
+        { date: "2026-12-22", cost: 2, actual_cost: 0, requests: 0 },
+        { date: "2026-12-23", cost: 3, actual_cost: null, requests: 2 },
+        { date: "2026-12-24", cost: 4, actual_cost: 0.5, requests: 3 },
+      ],
+    });
+    await renderCenter();
+    await click(button("This month"));
+    expect(document.querySelector(".vc-usage-grid dt")?.textContent).toBe("Reported spend this month");
+    expect(document.querySelector(".vc-usage-grid dd")?.textContent).toBe("$0.50");
+    expect(document.querySelector(".vc-spending")?.textContent).toContain("3 days reported, 2 with actual spend");
+    expect(document.querySelectorAll(".vc-usage-grid dd")[1]?.textContent).toBe("$9.00");
+    expect(document.querySelectorAll(".vc-trend-day")).toHaveLength(3);
+    const dates = [...document.querySelectorAll(".vc-sr-only tbody tr")].map((row) => row.firstChild?.textContent);
+    expect(dates).toEqual(["2026-12-22", "2026-12-23", "2026-12-24"]);
+    expect(document.querySelectorAll(".vc-spending-missing-track")).toHaveLength(1);
+
+    await click(document.querySelectorAll<HTMLButtonElement>(".vc-trend-day")[0]);
+    expect(document.querySelector(".vc-usage-grid dd")?.textContent).toBe("$0.00");
+    await click(document.querySelectorAll<HTMLButtonElement>(".vc-trend-day")[1]);
+    expect(document.querySelector(".vc-usage-grid dd")?.textContent).toBe("—");
+    expect(document.querySelector(".vc-spending-details")?.textContent).toContain("Charges by group are unavailable");
+    await click(button("View usage details on VAND.APP"));
+    expect(mocks.openExternal).toHaveBeenCalledWith("https://vand.app/usage");
+    expect(calls("vand_usage")).toHaveLength(1);
+  });
+
+  it("keeps 31 reporting days available while the seven-day view uses seven calendar days", async () => {
+    vi.setSystemTime(new Date("2027-01-01T15:00:00Z"));
+    mocks.invoke.mockResolvedValue({
+      ...usage,
+      daily_usage: Array.from({ length: 31 }, (_, index) => ({
+        date: new Date(Date.UTC(2027, 0, index - 29)).toISOString().slice(0, 10),
+        actual_cost: 1,
+        cost: 2,
+      })),
+    });
+    await renderCenter();
+    await click(button("7 days"));
+    expect(document.querySelectorAll(".vc-trend-day")).toHaveLength(7);
+    expect(document.querySelector(".vc-usage-grid dd")?.textContent).toBe("$7.00");
+
+    vi.setSystemTime(new Date("2027-01-31T12:00:00Z"));
+    mocks.invoke.mockResolvedValue({
+      ...usage,
+      daily_usage: Array.from({ length: 31 }, (_, index) => ({
+        date: "2027-01-" + String(index + 1).padStart(2, "0"),
+        actual_cost: 1,
+        cost: 2,
+      })),
+    });
+    await click(button("Refresh usage"));
+    await click(button("This month"));
+    expect(document.querySelectorAll(".vc-trend-day")).toHaveLength(31);
+    expect(document.querySelector(".vc-usage-grid dd")?.textContent).toBe("$31.00");
+    expect(document.querySelectorAll(".vc-usage-grid dd")[1]?.textContent).toBe("$62.00");
+
+    await click(button("7 days"));
+    expect(document.querySelectorAll(".vc-trend-day")).toHaveLength(7);
+    expect(document.querySelector(".vc-usage-grid dd")?.textContent).toBe("$7.00");
+    expect(document.querySelector(".vc-sr-only tbody td")?.textContent).toBe("2027-01-25");
+    expect(calls("vand_usage")).toHaveLength(2);
+  });
+
+  it("shows model details for their rolling 30-day period and never substitutes standard cost", async () => {
+    await renderCenter();
+    await click(button("This month"));
+    const details = document.querySelector<HTMLDetailsElement>(".vc-spending-details")!;
+    await click(details.querySelector("summary")!);
+    expect(details.textContent).toContain("Rolling 30 days");
+    const models = [...details.querySelectorAll("li")];
+    expect(models.map((row) => row.querySelector("strong")?.textContent)).toEqual([
+      "vendor/paid-model", "vendor/free-model", "vendor/unknown-actual",
+    ]);
+    expect([...models[0].querySelectorAll("dd")].map((cell) => cell.textContent)).toEqual(["$2.00", "$4.00", "10", "300"]);
+    expect([...models[1].querySelectorAll("dd")].map((cell) => cell.textContent)).toEqual(["$0.00", "$3.00", "2", "30"]);
+    expect([...models[2].querySelectorAll("dd")].map((cell) => cell.textContent)).toEqual(["—", "$9.00", "1", "—"]);
+    await click(button("Today"));
+    expect(details.textContent).toContain("Rolling 30 days");
+    expect(calls("vand_usage")).toHaveLength(1);
+
+    mocks.invoke.mockResolvedValue({ ...usage, model_stats: undefined });
+    await click(button("Refresh usage"));
+    expect(details.textContent).toContain("No model details are available");
+  });
+
+  it("suppresses stale budget alerts and recovers after usage permission is restored", async () => {
+    await renderCenter();
+    const daily = document.querySelector<HTMLElement>(".vc-budget")!;
+    await saveBudget(daily, "0.50");
+    expect(daily.querySelector(".is-over")).not.toBeNull();
+
+    mocks.invoke.mockRejectedValue(new Error("VandNetworkError: private snapshot failure"));
+    await click(button("Refresh usage"));
+    expect(document.querySelector(".vc-spending")?.textContent).toContain("last successful refresh");
+    expect(daily.querySelector(".is-over")).toBeNull();
+    expect(daily.querySelector("progress")).toBeNull();
+
+    mocks.invoke.mockRejectedValue(new Error("VandHttpError: HTTP 403 private permission detail"));
+    await click(button("Retry"));
+    expect(document.querySelector(".vc-spending")?.textContent).toContain("cannot read usage");
+    expect(document.querySelector(".vc-authorization")).toBeNull();
+    expect(document.querySelector(".vc-usage-grid")).toBeNull();
+    expect(document.body.textContent).not.toContain("private permission detail");
+
+    mocks.invoke.mockResolvedValue(usage);
+    await click(button("Refresh usage"));
+    expect(daily.querySelector(".is-over")).not.toBeNull();
+    expect(document.querySelector(".vc-usage-grid dd")?.textContent).toBe("$0.50");
+  });
+
+
+  it("expires budget progress at the reporting day boundary until usage is refreshed", async () => {
+    vi.setSystemTime(new Date("2026-12-31T15:59:59Z"));
+    await renderCenter();
+    const daily = document.querySelector<HTMLElement>(".vc-budget")!;
+    await saveBudget(daily, "0.50");
+    expect(daily.querySelector(".is-over")).not.toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(daily.querySelector("progress")).toBeNull();
+    expect(document.querySelector(".vc-message")?.textContent).toContain("Refresh to see");
+    expect(calls("vand_usage")).toHaveLength(1);
+    await click(button("This month"));
+    expect(document.querySelector(".vc-spending")?.textContent).toContain("Reporting month 2027-01");
+    expect(document.querySelector(".vc-usage-grid dd")?.textContent).toBe("—");
+
+    mocks.invoke.mockResolvedValue({ ...usage, daily_usage: [], usage: { today: { actual_cost: 0 } } });
+    await click(button("Retry"));
+    expect(daily.querySelector("progress")?.value).toBe(0);
+    expect(document.querySelector(".vc-message")).toBeNull();
+    expect(document.querySelector(".vc-usage-grid dd")?.textContent).toBe("$0.00");
+    expect(document.querySelector(".vc-trend-empty")?.textContent).toBe("No daily records for this month.");
   });
 
   it("shows all authorized groups and an explicit device expiry", async () => {

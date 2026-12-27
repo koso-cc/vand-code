@@ -65,6 +65,7 @@ it("preserves native and catalog commands, text with arguments and other engines
   const catalog = [{ kind: "command", name: "REVIEW", source: "workspace", description: "my review" }] as SlashCommandEntry[];
   expect(localCommand("/review", catalog)).toBeUndefined();
   expect(toolEntries("review", catalog)).toHaveLength(0);
+  expect(toolEntries("preview").map(t => t.name)).toContain("live");
   expect(toolEntries("memory")[0]?.name).toBe("memory");
   for (const name of [...tools, "tools"]) expect(localCommand(" /" + name + " ")).toBe(name);
   for (const value of ["/fix this", "/compact", "/new", "/mcp", "hi /tools", "/test\nx"]) {
@@ -94,6 +95,7 @@ it("hides Windows review on macOS and still submits regular chat", async () => {
   expect(document.querySelector(".vt-grid")?.textContent).not.toContain("/review");
   expect(document.querySelector(".vt-grid")?.textContent).toContain("/team");
   expect(toolEntries("review")).toEqual([]);
+  expect(toolEntries("live")).toEqual([]);
   await act(async () => open("review"));
   dispatch("/review");
   expect(review).not.toHaveBeenCalled();

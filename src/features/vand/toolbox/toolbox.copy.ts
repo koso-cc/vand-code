@@ -5,6 +5,7 @@ const labels = {
   intro: ["在输入框单独输入下列指令也可打开工具。", "Type a shortcut on its own in the composer to open a tool.", "입력창에 단축 명령만 입력해 도구를 열 수도 있습니다."],
   hint: ["输入 / 选择工具，或直接描述任务", "Type / to choose a tool, or describe your task", "/ 로 도구를 선택하거나 작업을 설명하세요"],
   memory: ["项目记忆", "Project memory", "프로젝트 메모리"],
+  live: ["项目预览", "Project preview", "프로젝트 미리보기"],
   code: ["代码定位", "Go to code", "코드로 이동"],
   brief: ["需求附件", "Task brief", "요구 사항 첨부"],
   fix: ["错误修复", "Fix a failure", "오류 수정"],

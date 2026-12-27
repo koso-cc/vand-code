@@ -34,10 +34,22 @@ export type TileData = Params & LocalSettings & import("./video-options").VideoR
 };
 export type Tile = Node<TileData, "creative">;
 export type Board = { id: string; name: string; nodes: Tile[]; edges: Edge[]; editList?: EditList; archived?: boolean; favorite?: boolean; view?: Viewport };
-type Library = {
-  boards: Board[]; current: string; jobs: Job[]; imported: Asset[]; prompts: string[];
+type DirectorRequest = { brief: string; group: number; model: string; shotCount: number; locale: string };
+type DirectorRun = {
+  id: string; created: number; request: DirectorRequest;
+  status: "sending" | "uncertain" | "completed" | "cancelled";
 };
-type State = { lib: Library; error: boolean; damaged: boolean; offline: string[] };
+type Library = {
+  boards: Board[]; current: string; jobs: Job[]; imported: Asset[]; prompts: string[]; directorRuns?: DirectorRun[];
+};
+type State = {
+  lib: Library;
+  loadStatus: "loading" | "ready" | "loadError" | "damaged";
+  error: boolean;
+  saving: boolean;
+  recovered: boolean;
+  offline: string[];
+};
 export const uid = () => crypto.randomUUID();
 export const pending = (j: Job) => ["queued", "running", "sending"].includes(j.status);
 export const tile = (kind: TileData["kind"], position: XYPosition, extra?: Partial<TileData>): Tile =>
@@ -120,7 +132,12 @@ function parseLibraryJson(raw: string): Library | null {
        board.editList.clips.some(c => !c || !["picture", "voice", "bed", "caption"].includes(c.lane) ||
          typeof c.id !== "string" || typeof c.text !== "string" || ![c.seconds, c.start, c.trim, c.gain].every(Number.isFinite)))) return null;
     // Crash before a server acknowledgement must never retry a paid POST.
-    for (const j of lib.jobs) if (j.status === "sending") j.status = j.local ? "failed" : "uncertain";
+    for (const j of lib.jobs) if (j.status === "sending") j.status = j.local ? "failed" : j.taskId ? "queued" : "uncertain";
+    if (lib.directorRuns !== undefined) {
+      if (!Array.isArray(lib.directorRuns) || lib.directorRuns.some(run => !run?.id || !run.request ||
+          !["sending", "uncertain", "completed", "cancelled"].includes(run.status))) return null;
+      for (const run of lib.directorRuns) if (run.status === "sending") run.status = "uncertain";
+    }
     return lib;
   } catch {
     return null;
@@ -131,142 +148,234 @@ function hasNativeCanvasDb() {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-function restore(key: string, title: string): State {
+function restore(key: string, title: string, native: boolean): State {
   const first = newBoard(title);
-  const state: State = { lib: { current: first.id, boards: [first], jobs: [], prompts: [], imported: [] }, error: false, damaged: false, offline: [] };
+  const state: State = {
+    lib: { current: first.id, boards: [first], jobs: [], prompts: [], imported: [] },
+    loadStatus: native ? "loading" : "ready", error: false, saving: false, recovered: false, offline: [],
+  };
+  if (native) return state;
   try {
     const raw = localStorage.getItem(key);
     if (raw === null) return state;
     const lib = parseLibraryJson(raw);
-    if (!lib) return { ...state, error: true, damaged: true };
+    if (!lib) return { ...state, loadStatus: "damaged" };
     return { ...state, lib };
-  } catch { return { ...state, error: true, damaged: true }; }
+  } catch { return { ...state, loadStatus: "loadError" }; }
 }
 
 export function createStudio(email: string, title: string) {
   const key = "vand.canvas.v1." + sha256Hex(email.trim().toLowerCase());
-  const state = createStore<State>(() => restore(key, title));
+  const native = hasNativeCanvasDb();
+  const state = createStore<State>(() => restore(key, title, native));
   const lib = () => state.getState().lib;
   const busy = new Set<string>();
   const approving = new Set<string>();
   const retryAt = new Map<string, number>();
   const failures = new Map<string, number>();
+  let scope = 0;
+  const invalidateScope = () => { scope++; };
+  state.subscribe((next, previous) => {
+    if (next.lib.current !== previous.lib.current) invalidateScope();
+  });
+  let loading: Promise<void> | undefined;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
-  let pendingPayload: string | null = null;
-  let saveChain: Promise<void> = Promise.resolve();
+  let pendingSnapshot: Library | undefined;
+  let writing: Promise<boolean> | undefined;
+  let preservePrevious = false;
+  let insertFirst = false;
 
   const serialize = (next: Library) =>
     JSON.stringify(next, (k, v) => ["selected", "dragging", "measured", "resizing"].includes(k) ? undefined : v);
 
-  const flushNativeSave = () => {
-    if (saveTimer !== undefined) {
-      clearTimeout(saveTimer);
-      saveTimer = undefined;
-    }
-    const payload = pendingPayload;
-    if (payload === null) return saveChain;
-    pendingPayload = null;
-    saveChain = saveChain.then(async () => {
-      try {
-        await invoke("vand_canvas_save", { email, payload });
-      } catch {
-        state.setState({ error: true });
-      }
-    });
-    return saveChain;
-  };
-
-  const save = (next: Library, immediate = false) => {
-    if (state.getState().damaged) return false;
+  const ready = () => state.getState().loadStatus === "ready";
+  function clearSaveTimer() {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+  }
+  function writeLocal() {
     try {
-      const json = serialize(next);
-      if (hasNativeCanvasDb()) {
-        state.setState({ lib: next, error: false });
-        pendingPayload = json;
-        if (immediate) {
-          void flushNativeSave();
-        } else {
-          if (saveTimer !== undefined) clearTimeout(saveTimer);
-          saveTimer = setTimeout(() => { void flushNativeSave(); }, 200);
-        }
-        return true;
-      }
-      localStorage.setItem(key, json);
-      state.setState({ lib: next, error: false });
+      if (pendingSnapshot) localStorage.setItem(key, serialize(pendingSnapshot));
+      pendingSnapshot = undefined;
+      state.setState({ error: false });
       return true;
     } catch {
-      state.setState({ lib: next, error: true });
+      state.setState({ error: true });
       return false;
     }
+  }
+  function flushSave(retry = false): Promise<boolean> {
+    clearSaveTimer();
+    const { error } = state.getState();
+    if (!ready() || (error && !retry)) return Promise.resolve(false);
+    if (writing) return writing;
+    if (!pendingSnapshot) return Promise.resolve(!error);
+    if (!native) return Promise.resolve(writeLocal());
+    writing = Promise.resolve().then(async () => {
+      let failed = false;
+      try {
+        while (pendingSnapshot) {
+          const snapshot = pendingSnapshot;
+          await invoke("vand_canvas_save", { email, payload: serialize(snapshot),
+            ...(preservePrevious ? { preservePrevious } : {}), ...(insertFirst ? { ifMissing: true } : {}),
+          });
+          insertFirst = false;
+          preservePrevious = false;
+          if (pendingSnapshot === snapshot) pendingSnapshot = undefined;
+        }
+      } catch {
+        failed = true;
+      }
+      writing = undefined;
+      state.setState({ error: failed, saving: false });
+      return !failed;
+    });
+    state.setState({ saving: true });
+    return writing;
+  }
+  const save = (next: Library, immediate = false) => {
+    if (!ready()) return false;
+    pendingSnapshot = next;
+    const { error } = state.getState();
+    state.setState({ lib: next, ...(native && !error ? { saving: true } : {}) });
+    if (error) return false;
+    if (!native) return writeLocal();
+    if (immediate) void flushSave();
+    else if (!writing) {
+      clearSaveTimer();
+      saveTimer = setTimeout(() => { void flushSave(); }, 200);
+    }
+    return true;
   };
 
-  async function hydrate() {
-    if (!hasNativeCanvasDb()) return;
+  function removeLegacy(raw: string) {
+    try { if (localStorage.getItem(key) === raw) localStorage.removeItem(key); } catch { /* Native data is already saved. */ }
+  }
+  async function loadPrevious() {
+    let raw: string | null;
     try {
-      const remote = await invoke<string | null>("vand_canvas_load", { email });
-      if (typeof remote === "string" && remote.length > 0) {
-        const parsed = parseLibraryJson(remote);
-        if (parsed) {
-          state.setState({ lib: parsed, error: false, damaged: false });
-          try { localStorage.removeItem(key); } catch {}
-        } else {
-          state.setState({ error: true, damaged: true });
-        }
-        return;
-      }
-      let legacyRaw: string | null = null;
-      try { legacyRaw = localStorage.getItem(key); } catch {}
-      if (legacyRaw && !state.getState().damaged) {
-        await invoke("vand_canvas_save", { email, payload: serialize(lib()) });
-        try { localStorage.removeItem(key); } catch {}
-      }
-    } catch {
-      // Keep the already-initialized in-memory / legacy snapshot usable.
+      raw = await invoke<string | null>("vand_canvas_load", { email, previous: true });
+    } catch (error) {
+      if (String(error) === "media_canvas_damaged") return { loadStatus: "damaged" } as const;
+      throw error;
     }
+    const previous = typeof raw === "string" && parseLibraryJson(raw);
+    if (!previous) return { loadStatus: "damaged" } as const;
+    preservePrevious = true;
+    return { lib: previous, loadStatus: "ready", recovered: true } as const;
+  }
+  async function loadNative(): Promise<Partial<State>> {
+    let remote: string | null;
+    try {
+      remote = await invoke<string | null>("vand_canvas_load", { email });
+    } catch (error) {
+      if (String(error) === "media_canvas_damaged") return loadPrevious();
+      throw error;
+    }
+    if (typeof remote === "string") {
+      const parsed = parseLibraryJson(remote);
+      if (!parsed) return loadPrevious();
+      removeLegacy(remote);
+      return { lib: parsed, loadStatus: "ready" };
+    }
+    if (remote !== null) return { loadStatus: "loadError" };
+
+    const legacy = localStorage.getItem(key);
+    if (legacy === null) {
+      insertFirst = true;
+      return { loadStatus: "ready" };
+    }
+    const parsed = parseLibraryJson(legacy);
+    if (!parsed) return { loadStatus: "damaged" };
+    try {
+      await invoke("vand_canvas_save", { email, payload: serialize(parsed), ifMissing: true });
+    } catch (error) {
+      if (String(error) !== "media_canvas_exists") throw error;
+      // Another writer created the native row during migration. Keep the legacy copy.
+      const current = await invoke<string | null>("vand_canvas_load", { email });
+      const existing = typeof current === "string" && parseLibraryJson(current);
+      return existing ? { lib: existing, loadStatus: "ready" } : { loadStatus: "loadError" };
+    }
+    removeLegacy(legacy);
+    return { lib: parsed, loadStatus: "ready" };
+  }
+  function hydrate() {
+    if (ready()) return Promise.resolve();
+    if (loading) return loading;
+    loading = Promise.resolve().then(async () => {
+      try {
+        state.setState(native ? await loadNative() : restore(key, title, false));
+      } catch {
+        state.setState({ loadStatus: "loadError" });
+      } finally {
+        loading = undefined;
+      }
+    });
+    state.setState({ loadStatus: "loading" });
+    return loading;
   }
 
   function update(id: string, patch: Partial<Job>) {
     const v = lib();
     save({ ...v, jobs: v.jobs.map(j => j.id === id ? { ...j, ...patch } : j) }, true);
+    return flushSave();
   }
-  function begin(boardId: string, nodeId: string, request: Request, cost: string, local?: LocalSettings) {
+  function canBegin(boardId: string, nodeId: string, request: Request) {
     const v = lib();
-    if (state.getState().error || !v.boards.some(b => b.id === boardId && b.nodes.some(n => n.id === nodeId && n.data.kind === request.kind)) ||
-       v.jobs.some(j => j.node === nodeId && pending(j))) return false;
+    return ready() && !state.getState().error && v.current === boardId &&
+      v.boards.some(b => b.id === boardId && b.nodes.some(n => n.id === nodeId && n.data.kind === request.kind)) &&
+      !v.jobs.some(j => j.node === nodeId && pending(j));
+  }
+  async function begin(boardId: string, nodeId: string, request: Request, cost: string, stillCurrent: () => boolean,
+    work: (job: Job) => Promise<void>, local?: LocalSettings) {
+    if (!stillCurrent() || !canBegin(boardId, nodeId, request)) return false;
+    const v = lib();
+    const priorRun = v.boards.find(b => b.id === boardId)?.nodes.find(n => n.id === nodeId)?.data.run;
     const job: Job = { id: uid(), node: nodeId, board: boardId, request, cost, local, status: "sending", created: Date.now() };
-    if (!save({ ...v, jobs: [job, ...v.jobs], boards: v.boards.map(b => b.id !== boardId ? b : { ...b,
-      nodes: b.nodes.map(n => n.id === nodeId ? { ...n, data: { ...n.data, run: job.id } } : n) }) }, true)) {
-      state.setState({ lib: v }); return false;
+    const withRun = (library: Library, run: string | undefined, expected?: string) => library.boards.map(b => b.id !== boardId ? b : {
+      ...b, nodes: b.nodes.map(n => n.id === nodeId && (!expected || n.data.run === expected)
+        ? { ...n, data: { ...n.data, run } } : n),
+    });
+    const written = save({ ...v, jobs: [job, ...v.jobs], boards: withRun(v, job.id) }, true) && await flushSave();
+    const current = lib();
+    if (written && stillCurrent() && current.boards.some(b => b.id === boardId &&
+      b.nodes.some(n => n.id === nodeId && n.data.kind === request.kind && n.data.run === job.id)) &&
+      current.jobs.some(j => j.id === job.id)) {
+      await work(job);
+      return true;
     }
-    return job;
+
+    // No POST has happened. Remove just this draft from the latest snapshot.
+    save({ ...current, jobs: current.jobs.filter(j => j.id !== job.id), boards: withRun(current, priorRun, job.id) }, true);
+    if (written) await flushSave();
+    return false;
   }
   async function renderLocal(boardId:string,nodeId:string,kind:"audio"|"music",prompt:string,
     model:string,local:LocalSettings,work:()=>Promise<Asset>){
-    const job=begin(boardId,nodeId,{kind,prompt,model,group:0,references:[]},"",local);
-    if(!job)return false;
-    try {
-      const asset=await work();
-      if(!asset?.mime.startsWith("audio/")) throw Error("media_invalid_format");
-      update(job.id,{asset,status:"completed"});
-    }catch(err){
-      update(job.id,{status:"failed",error:mediaError(err)});
-    }
-    return true;
+    const startingScope = scope;
+    return begin(boardId,nodeId,{kind,prompt,model,group:0,references:[]},"",() => scope === startingScope,async job=>{
+      try {
+        const asset=await work();
+        if(!asset?.mime.startsWith("audio/")) throw Error("media_invalid_format");
+        await update(job.id,{asset,status:"completed"});
+      }catch(err){
+        await update(job.id,{status:"failed",error:mediaError(err)});
+      }
+    },local);
   }
   async function approve(items:Request[],locale?:string):Promise<string|null>{
-    if(!items.length||state.getState().error)return null;
+    if(!items.length||!ready()||state.getState().error)return null;
     try{
       const token=await invoke<string|null>("vand_media_approve",{email,items,locale:locale??i18n.language});
       return typeof token==="string"&&token?token:null;
     }catch{return null}
   }
-  async function submit(boardId:string,nodeId:string,request:Request,cost:string,approvalToken?:string){
+  async function submit(boardId:string,nodeId:string,request:Request,cost:string,approvalToken?:string,signal?:AbortSignal){
     if((request.kind==="audio"||request.kind==="music")&&
       (request.group!==15||!request.audioOptions||request.references.length))return false;
-    const v=lib();
-    if(state.getState().error||approving.has(nodeId)||
-      !v.boards.some(b=>b.id===boardId&&b.nodes.some(n=>n.id===nodeId&&n.data.kind===request.kind))||
-      v.jobs.some(j=>j.node===nodeId&&pending(j)))return false;
+    const startingScope = scope;
+    const stillCurrent = () => scope === startingScope && !signal?.aborted;
+    if(!stillCurrent()||approving.has(nodeId)||!canBegin(boardId,nodeId,request))return false;
     let token=approvalToken;
     if(!token){
       approving.add(nodeId);
@@ -276,33 +385,61 @@ export function createStudio(email: string, title: string) {
         token=granted;
       }finally{approving.delete(nodeId)}
     }
-    const job=begin(boardId,nodeId,request,cost);
-    if(!job)return false;
-    try {
-      const {taskId}=await invoke<{taskId:string}>("vand_media_submit",{email,request,approvalToken:token});
-      if(!taskId)throw new Error("uncertain");
-      update(job.id,{taskId,status:"queued"});
-    } catch(err) {
-      const message=String(err);
-      update(job.id,{status:/uncertain/i.test(message)?"uncertain":"failed",error:mediaError(message)});
+    return begin(boardId,nodeId,request,cost,stillCurrent,async job=>{
+      try {
+        const result=await invoke<{taskId:string}>("vand_media_submit",{email,request,approvalToken:token});
+        if(typeof result?.taskId!=="string"||!result.taskId)throw new Error("uncertain");
+        await update(job.id,{taskId:result.taskId,status:"queued"});
+      } catch(err) {
+        const message=String(err);
+        await update(job.id,{status:/uncertain/i.test(message)?"uncertain":"failed",error:mediaError(message)});
+      }
+    });
+  }
+  async function runDirector(request: DirectorRequest, active: () => boolean, send: () => Promise<unknown>) {
+    if (!ready() || state.getState().error || !active()) return;
+    const startingScope = scope;
+    const run: DirectorRun = { id: uid(), request, created: Date.now(), status: "sending" };
+    const initial = lib();
+    save({ ...initial, directorRuns: [run, ...(initial.directorRuns ?? [])] }, true);
+    const written = await flushSave();
+    const replaceRun = (status?: DirectorRun["status"]) => {
+      const current = lib();
+      const runs = current.directorRuns ?? [];
+      save({ ...current, directorRuns: status ? runs.map(item => item.id === run.id ? { ...item, status } : item) :
+        runs.filter(item => item.id !== run.id) }, true);
+      return flushSave();
+    };
+    if (!written || scope !== startingScope || !active()) {
+      await replaceRun();
+      return;
     }
-    return true;
+    try {
+      const result = await send();
+      await replaceRun(result === null ? "cancelled" : "completed");
+      return result;
+    } catch (error) {
+      await replaceRun("uncertain");
+      throw error;
+    }
   }
   async function poll(job:Job){
-    if(job.local||!job.taskId||!pending(job)||busy.has(job.id))return;
+    const live = lib().jobs.find(j => j.id === job.id);
+    if(!ready()||!live||live.local||!live.taskId||!pending(live)||busy.has(live.id))return;
+    job = live;
     busy.add(job.id);
     try {
       const result=await invoke<Poll>("vand_media_poll",{email,kind:job.request.kind,taskId:job.taskId,...(job.request.videoOptions?{videoWorkflow:true}:{})});
       if(result.status==="completed"&&!result.asset)throw Error("missing");
       failures.delete(job.id);
       state.setState(s=>({offline:s.offline.filter(id=>id!==job.id)}));
-      if(job.status!==result.status)update(job.id,{status:result.status,asset:result.asset,tracks:result.tracks,
+      if(job.status!==result.status)await update(job.id,{status:result.status,asset:result.asset,tracks:result.tracks,
         error:result.error?mediaError(result.error):undefined});
       if(result.status==="completed")void notifyTurnComplete("media-"+job.id).catch(()=>{});
       if(result.status==="failed")void notifyTurnError("media-"+job.id).catch(()=>{});
     } catch(err) {
       if (/media_(too_large|invalid_format|invalid_task_id|unsafe_download|protocol|task_expired)/i.test(String(err))) {
-        update(job.id,{status:/expired/.test(String(err))?"expired":"failed",error:mediaError(err)});
+        await update(job.id,{status:/expired/.test(String(err))?"expired":"failed",error:mediaError(err)});
         state.setState(s=>({offline:s.offline.filter(id=>id!==job.id)}));
         return;
       }
@@ -314,12 +451,14 @@ export function createStudio(email: string, title: string) {
     }
   }
   function tick(){
+    if (!ready()) return;
     for (const job of lib().jobs) {
       if (busy.size>=2)break;
       if (job.taskId&&pending(job)&&(retryAt.get(job.id)??0)<=Date.now())void poll(job);
     }
   }
-  return {email,state,lib,save,hydrate,flushSave:flushNativeSave,approve,submit,renderLocal,poll,tick};
+  return {email,state,lib,save,hydrate,flushSave: () => flushSave(), retrySave: () => flushSave(true),
+    invalidateScope,approve,submit,runDirector,renderLocal,poll,tick};
 }
 
 export function mediaError(err: unknown){

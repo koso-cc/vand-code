@@ -27,6 +27,30 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.5.0",
+    date: "2026-12-27",
+    content: {
+      zh: `**V& Code v1.5.0 · 项目预览与费用管家**
+- 在工具箱打开项目预览，选择可信的静态 HTML，切换桌面、平板与手机尺寸。标记想修改的位置，反馈可加入当前会话草稿。
+- 账户中心新增费用管家，查看本次授权的用量和实扣，按账号设置日、月预算提醒。提醒不限制扣费。
+- 画布与项目互传素材。画布迁移至本机 SQLite，支持保存重试和上次快照恢复。付费任务先记录再提交。
+- macOS 支持加密任务审查、撤销与团队整合。清理协作工作树前检查未保留的文件和提交。
+- Windows 安装包及便携包未签名，macOS 应用未经 Apple 公证。安装前请核对 SHA-256。`,
+      en: `**V& Code v1.5.0 · Project preview and spending**
+- Open a trusted static HTML page from the toolbox. Switch between desktop, tablet and phone sizes, mark a spot and add feedback to a draft.
+- View reported charges for the current authorization. Per-account daily and monthly alerts do not stop billing.
+- Move assets between Canvas and your project. Local SQLite storage supports save retries and a previous snapshot. Paid requests are recorded before submission.
+- Encrypted reviews, undo and team integration now work on macOS. Cleanup checks for work that could be lost.
+- Windows packages are unsigned. The macOS app is not notarized by Apple. Verify SHA-256 before installing.`,
+      ko: `**V& Code v1.5.0 · 프로젝트 미리보기 및 비용 관리**
+- 도구 모음에서 신뢰하는 정적 HTML 페이지를 열고 데스크톱, 태블릿, 휴대폰 크기를 전환합니다. 위치를 표시하고 초안에 의견을 추가하세요.
+- 현재 인증의 실제 청구액과 사용량을 확인하세요. 계정별 일일 및 월간 예산 알림은 결제를 차단하지 않습니다.
+- 캔버스와 프로젝트 간에 자료를 공유하고 로컬 SQLite에서 저장을 재시도하거나 이전 스냅샷을 복구하세요. 유료 요청은 전송 전에 기록됩니다.
+- macOS에서도 암호화된 검토, 실행 취소 및 팀 통합을 사용할 수 있습니다. 작업 트리 정리 전에 손실 위험을 확인합니다.
+- Windows 패키지는 서명되지 않았고 macOS 앱은 Apple 공증을 받지 않았습니다. 설치 전 SHA-256을 확인하세요.`,
+    },
+  },
+  {
     version: "1.4.0",
     date: "2026-12-26",
     content: {

@@ -112,10 +112,26 @@ const labels = {
  "history": ["只在此处保留最近一次协作，之前的会话可从各工作树打开。", "Only the latest team appears here. Older chats remain in their worktrees.", "최근 협업만 표시합니다. 이전 대화는 작업 트리에서 확인하세요."],
  "wave": ["第 {{n}} 阶段", "Wave {{n}}", "{{n}}단계"],
  "cleanup": ["清理协作工作树", "Clean up worktrees", "작업 트리 정리"],
- "cleanupConfirm": ["确认删除本次协作创建的 {{n}} 个工作树目录和本地分支？（不影响主目录已整合的改动）", "Delete {{n}} worktree folders and local branches from this team run? Integrated changes in the main workspace are kept.", "이 협업에서 만든 작업 트리 {{n}}개와 로컬 브랜치를 삭제할까요? 기본 프로젝트에 통합된 변경은 유지됩니다."],
+ "cleanupConfirm": ["检查本次协作的 {{n}} 个工作树并删除其目录和本地分支？所有工作树都必须干净、未被占用，且提交已进入主项目当前分支。", "Check and delete {{n}} worktree folders and local branches from this team run? Every worktree must be clean and idle, with its commits included in the main workspace’s current branch.", "이번 협업의 작업 트리 {{n}}개와 로컬 브랜치를 검사하고 삭제할까요? 모든 작업 트리에 변경 사항이 없고 사용 중이 아니며, 커밋이 기본 프로젝트의 현재 브랜치에 포함되어야 합니다."],
  "cleaning": ["正在清理工作树…", "Cleaning up worktrees…", "작업 트리 정리 중…"],
  "cleanupDone": ["已清理 {{n}} 个协作工作树。", "Cleaned up {{n}} worktrees.", "작업 트리 {{n}}개를 정리했습니다."],
- "cleanupFailed": ["部分工作树清理失败，请确认无占用后重试。", "Could not clean up all worktrees. Close open handles and retry.", "일부 작업 트리를 정리하지 못했습니다. 사용 중인 창을 닫고 다시 시도하세요."]
+ "cleanupFailed": ["未能确认清理结果，请核对工作树与 Git 分支。", "Could not confirm the cleanup result. Check the worktrees and Git branches.", "정리 결과를 확인할 수 없습니다. 작업 트리와 Git 브랜치를 확인하세요."],
+ "cleanupUnverified": ["无法确认此批工作树的协作归属。", "This batch has unverified worktree ownership.", "이 작업 트리 묶음의 협업 소유권을 확인할 수 없습니다."],
+ "cleanupBlocked": ["预检发现问题，整批保留。", "The preflight checks kept the entire batch.", "사전 검사에서 문제가 발견되어 전체 작업 트리가 유지되었습니다."],
+ "cleanupPartial": ["清理已停止。已完整清理 {{n}} 个工作树，请核对下列项目。", "Cleanup stopped after fully removing {{n}} worktrees. Check the items below.", "정리가 중단되었습니다. 작업 트리 {{n}}개를 완전히 정리했습니다. 아래 항목을 확인하세요."],
+ "cleanupManual": ["可复制上方目录，先保存或整合成果，再通过 Git 和项目列表手动处理。", "Copy a folder path above, save or integrate your work, then finish manually using Git and the project list.", "위의 폴더 경로를 복사해 작업을 저장하거나 통합한 뒤 Git과 프로젝트 목록에서 직접 처리하세요."],
+ "cleanupDirty": ["工作树有未提交、未跟踪或未核实的内容。", "The worktree contains uncommitted, untracked, or unverified content.", "작업 트리에 커밋되지 않았거나 추적 또는 확인되지 않은 내용이 있습니다."],
+ "cleanupIgnored": ["工作树包含被 Git 忽略的内容。请先检查并备份。", "The worktree contains ignored items. Review and back them up first.", "작업 트리에 Git이 무시하는 항목이 있습니다. 먼저 확인하고 백업하세요."],
+ "cleanupUnmerged": ["工作树分支或其变更历史含有主项目当前分支无法确认的提交。", "The branch or its reflog contains commits that could not be verified in the main workspace’s current branch.", "브랜치 또는 참조 로그에 기본 프로젝트의 현재 브랜치에서 확인할 수 없는 커밋이 있습니다."],
+ "cleanupMismatch": ["工作树路径、分支或协作登记无法匹配。", "The worktree path, branch, or team registration could not be matched.", "작업 트리 경로, 브랜치 또는 협업 등록 정보가 일치하지 않습니다."],
+ "cleanupBusy": ["请结束正在运行或排队的任务，保存编辑并关闭相关终端，确认 Git 未锁定后再重试。", "Finish running or queued tasks, save edits, close related terminals, and check Git locks before retrying.", "실행 중이거나 대기 중인 작업을 끝내고 편집을 저장한 뒤 관련 터미널을 닫고 Git 잠금을 확인하세요."],
+ "cleanupUnsupported": ["工作树含有子模块、链接或 Git 无法完整核查的文件，请手动处理。", "The worktree contains submodules, links, or files Git cannot fully verify. Handle it manually.", "작업 트리에 하위 모듈, 링크 또는 Git이 완전히 확인할 수 없는 파일이 있습니다. 직접 처리하세요."],
+ "cleanupIo": ["文件系统或 Git 操作失败。", "A filesystem or Git operation failed.", "파일 시스템 또는 Git 작업에 실패했습니다."],
+ "cleanupRegistry": ["本地项目登记操作失败。", "The local workspace registration operation failed.", "로컬 프로젝트 등록 작업에 실패했습니다."],
+ "cleanupStage_worktree": ["目录可能仅移除了一部分", "The folder may have been partly removed", "폴더가 일부만 삭제되었을 수 있습니다"],
+ "cleanupStage_git": ["请核对工作树目录和 Git 登记", "Check the worktree folder and Git registration", "작업 트리 폴더와 Git 등록을 확인하세요"],
+ "cleanupStage_branch": ["目录和 Git 工作树登记已移除，请核对分支", "The folder and Git worktree registration were removed. Check the branch", "폴더와 Git 작업 트리 등록을 삭제했습니다. 브랜치를 확인하세요"],
+ "cleanupStage_registry": ["Git 清理已完成，请核对项目列表", "Git cleanup finished. Check the project list", "Git 정리가 완료되었습니다. 프로젝트 목록을 확인하세요"],
 };
 
 for (const [index, language] of ["zh", "en", "ko"].entries()) {

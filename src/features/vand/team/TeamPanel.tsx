@@ -6,9 +6,11 @@ import X from "lucide-react/dist/esm/icons/x";
 import { Button } from "@/components/base/buttons/button";
 import { ModalShell } from "@/components/dialogs";
 import { useChatStore } from "@/features/chat/store";
+import { useFilesStore } from "@/features/files/store";
+import { useTerminalStore } from "@/features/terminal/store";
 import { COMPOSER_PERMISSIONS } from "@/components/application/ai-chat/composer-permissions";
 import {
-  busy, launchTeam, selection, type Offers, previewTeam, restoreTeam, roles, skipPending, stopMember, targetFor,
+  busy, launchTeam, selection, type Offers, previewTeam, recordCleanedTrees, restoreTeam, roles, skipPending, stopMember, targetFor,
   teamKey, useTeams, type Assignment, type Member, type Preview, type Source, type Team,
 } from "./team";
 import { planAssignments } from "./planner";
@@ -19,6 +21,8 @@ import { IntegrationPane } from "./IntegrationPane";
 import { MemberTemplate } from "./RoleTemplates";
 import { issueKey } from "./team.copy";
 import { supportsWindowsVandOperations } from "../platform";
+import { reviewWorkspaceBusy } from "../review/review-safety";
+import { projectKey } from "../tasks/task-model";
 
 const input = "min-w-0 rounded-lg border border-border-button-default bg-background-primary-default px-2 py-1.5 text-body-2-medium text-text-primary focus-visible:outline-2 focus-visible:outline-border-focus-ring";
 const card = "rounded-xl border border-border-button-default p-3";
@@ -50,6 +54,8 @@ function TeamDialog({ source, close }: { source: Source; close: () => void }) {
   const [tasks, setTasks] = useState<Assignment[]>([{ role: "frontend", prompt: "" }, { role: "backend", prompt: "" }]);
   const [preview, setPreview] = useState<Preview>();
   const [integrating, setIntegrating] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+  const cleanupPending = useRef(false);
   const [planner, setPlanner] = useState<MemberRoute>();
   const [generating, setGenerating] = useState(false);
   const [proposed, setProposed] = useState<Assignment[]>();
@@ -77,7 +83,7 @@ function TeamDialog({ source, close }: { source: Source; close: () => void }) {
     setTasks(tasks.map((task, n) => n === i ? { ...task, ...patch } : task));
   }
   function dismiss() {
-    if (generating || (integrating && submitting.current)) return;
+    if (cleanupPending.current || generating || (integrating && submitting.current)) return;
     if (integrating) { focus(); setIntegrating(false); }
     else if (planner) { focus(); setError(undefined); setProposed(undefined); setPlanner(undefined); }
     else if (stop) { focus(); setStop(undefined); }
@@ -127,7 +133,7 @@ function TeamDialog({ source, close }: { source: Source; close: () => void }) {
     <section className="space-y-3 text-body-2-medium text-text-primary [overflow-wrap:anywhere]">
       <header className={line}>
         <h2 ref={heading} tabIndex={-1} className="text-title-3-semibold outline-none">{t("title")}</h2>
-        <Button variant="ghost" size="small" iconOnly leadingIcon={X} aria-label={t("translation:common.close")} onClick={dismiss} />
+        <Button variant="ghost" size="small" iconOnly leadingIcon={X} aria-label={t("translation:common.close")} disabled={cleaning} onClick={dismiss} />
       </header>
       {canIntegrate && integrating && board ? <IntegrationPane board={board} source={source} busyRef={submitting}
         back={() => { focus(); setIntegrating(false); }} close={close} />
@@ -251,7 +257,8 @@ function TeamDialog({ source, close }: { source: Source; close: () => void }) {
               onClick={() => void prepare()}>{t(checking ? "check" : "preview")}</Button>
           </>}
         </footer>
-      </> : board && <Board board={board} source={source} integrate={canIntegrate ? () => { focus(); setError(undefined); setIntegrating(true); } : undefined} open={open} stop={row => { focus(); setStop(row); }}
+      </> : board && <Board key={key + board.created} board={board} source={source} cleaning={cleaning} setCleaning={setCleaning} cleanupPending={cleanupPending}
+        integrate={canIntegrate ? () => { focus(); setError(undefined); setIntegrating(true); } : undefined} open={open} stop={row => { focus(); setStop(row); }}
         skip={i => { focus(); skipPending(key, i); }} start={() => {
           setGoal(""); setTasks([{ role: "frontend", prompt: "" }, { role: "backend", prompt: "" }]);
           setError(undefined); setDraft(true);
@@ -292,8 +299,28 @@ function computeWaves(rows: Member[]): number[][] {
   return waves;
 }
 
-function Board({ board, source, open, stop, skip, start, integrate }: {
+type CleanupIssue = { branch: string; reason: string; stage: string };
+type CleanupResult = { removed: string[]; issues: CleanupIssue[] };
+
+function cleanupInUse(path: string) {
+  const root = projectKey(path);
+  if (!root) return true;
+  const inside = (value: string) => {
+    const normalized = projectKey(value);
+    return normalized === root || normalized?.startsWith(root + "/") === true;
+  };
+  const files = useFilesStore.getState();
+  const terminals = useTerminalStore.getState();
+  return reviewWorkspaceBusy(useChatStore.getState(), path) || Object.keys(files.dirtyPaths).some(inside) ||
+    Object.entries(files.fileStates).some(([file, state]) => state.saving && inside(file)) ||
+    Object.entries(terminals.tabsByWorkspace).some(([workspace, tabs]) => tabs.length > 0 && inside(workspace));
+}
+
+function Board({ board, source, open, stop, skip, start, integrate, cleaning, setCleaning, cleanupPending }: {
   integrate?: () => void;
+  cleaning: boolean;
+  setCleaning: (value: boolean) => void;
+  cleanupPending: React.MutableRefObject<boolean>;
   board: Team;
   source: Source;
   open: (row: Member) => void;
@@ -305,30 +332,49 @@ function Board({ board, source, open, stop, skip, start, integrate }: {
   const done = board.rows.filter(row => row.status === "completed").length;
   const [copied, setCopied] = useState<number>();
   const [confirmCleanup, setConfirmCleanup] = useState(false);
-  const [cleaning, setCleaning] = useState(false);
-  const [cleanupNotice, setCleanupNotice] = useState<{ kind: "done" | "error"; count?: number }>();
+  const [cleanupNotice, setCleanupNotice] = useState<CleanupResult & { error?: string }>();
   const waves = useMemo(() => computeWaves(board.rows), [board.rows]);
-  const worktreeBranches = useMemo(
-    () => Array.from(new Set(board.rows.flatMap((row) => row.tree?.branch ? [row.tree.branch] : []))),
-    [board.rows],
-  );
+  const worktrees = board.rows.flatMap(row => row.tree ? [row.tree] : []);
+  const canCleanup = Boolean(board.runId && worktrees.length && worktrees.every(tree => !tree.issue));
+  const hasCleanupIssues = Boolean(cleanupNotice?.error || cleanupNotice?.issues.length);
   const count = t("count", { n: done, total: board.rows.length });
   const runCleanup = async () => {
-    if (cleaning || !worktreeBranches.length) return;
+    if (cleanupPending.current || !canCleanup || board.rows.some(busy)) return;
+    const blocked = worktrees.filter(tree => cleanupInUse(tree.path));
+    if (blocked.length) {
+      setConfirmCleanup(false);
+      setCleanupNotice({ removed: [], issues: blocked.map(tree => ({ branch: tree.branch, reason: "cleanupBusy", stage: "preflight" })) });
+      return;
+    }
+    const branches = worktrees.map(tree => tree.branch);
+    cleanupPending.current = true;
     setCleaning(true);
     setCleanupNotice(undefined);
     try {
-      const removed = await invoke<string[]>("vand_team_cleanup", {
+      const result = await invoke<CleanupResult>("vand_team_cleanup", {
         workspace: source.workspace,
         email: source.profile.email,
-        branches: worktreeBranches,
+        commit: board.commit,
+        runId: board.runId,
+        branches,
       });
-      setConfirmCleanup(false);
-      setCleanupNotice({ kind: "done", count: removed.length });
-      void useChatStore.getState().refreshWorkspaces?.();
-    } catch {
-      setCleanupNotice({ kind: "error" });
+      if (!result || !Array.isArray(result.removed) || !Array.isArray(result.issues) ||
+          new Set(result.removed).size !== result.removed.length || result.removed.some(branch => !branches.includes(branch)) ||
+          result.issues.some(issue => !issue || !branches.includes(issue.branch) || result.removed.includes(issue.branch) ||
+            typeof issue.reason !== "string" || !["preflight", "recheck", "worktree", "git", "branch", "registry"].includes(issue.stage)) ||
+          (result.removed.length > 0 && result.issues.some(issue => issue.stage === "preflight")) ||
+          (!result.issues.length && result.removed.length !== branches.length)) throw "cleanupFailed";
+      if (result.removed.length) recordCleanedTrees(source, board, result.removed);
+      setCleanupNotice(result);
+      if (result.removed.length || result.issues.some(issue => !["preflight", "recheck"].includes(issue.stage))) {
+        void useChatStore.getState().refreshWorkspaces();
+      }
+    } catch (error) {
+      const reason = issueKey(error);
+      setCleanupNotice({ removed: [], issues: [], error: reason === "issue" ? "cleanupFailed" : reason });
     } finally {
+      setConfirmCleanup(false);
+      cleanupPending.current = false;
       setCleaning(false);
     }
   };
@@ -377,7 +423,7 @@ function Board({ board, source, open, stop, skip, start, integrate }: {
             void navigator.clipboard.writeText(row.tree!.path).then(() => setCopied(index), () => setCopied(-1))}>
             {t(copied === index ? "copied" : "copy")}</Button>}
           {row.status === "running" && row.runId && <Button variant="secondary" size="xs" onClick={() => stop(row)}>{t("stop")}</Button>}
-          {row.tree && (row.sessionId || row.runId) && <Button variant="secondary" size="xs" onClick={() => open(row)}>{t("open")}</Button>}
+          {row.tree && (row.sessionId || row.runId) && <Button variant="secondary" size="xs" disabled={cleaning} onClick={() => open(row)}>{t("open")}</Button>}
         </div>
       </div>
       <p className={small}>{row.model ?? board.model} · {row.groupName || (row.provider === "vand-auto" ? t("auto") : row.provider ?? board.provider)}
@@ -389,17 +435,27 @@ function Board({ board, source, open, stop, skip, start, integrate }: {
     <p className={small}>{t("incompleteCost")}</p>
     {board.unsaved && <p role="alert">{t("unsaved")}</p>}
     {copied === -1 && <p role="alert">{t("issue")}</p>}
-    <p className={small}>{t("verify")} {t(integrate ? "retain" : "retainWorktrees")}</p>
+    {worktrees.length > 0 && <p className={small}>{t("verify")} {t(integrate ? "retain" : "retainWorktrees")}</p>}
     <p className={small}>{t("history")}</p>
     {cleanupNotice && (
-      <p role={cleanupNotice.kind === "error" ? "alert" : "status"}
-        className={cleanupNotice.kind === "error" ? "text-caption-1-regular text-text-error-primary" : small}>
-        {cleanupNotice.kind === "done" ? t("cleanupDone", { n: cleanupNotice.count ?? 0 }) : t("cleanupFailed")}
-      </p>
+      <div role={hasCleanupIssues ? "alert" : "status"} className={hasCleanupIssues ? "text-caption-1-regular text-text-error-primary" : small}>
+        {cleanupNotice.error && <p>{t(cleanupNotice.error)}</p>}
+        {cleanupNotice.issues.length > 0 && <p>{t(cleanupNotice.issues.every(issue => issue.stage === "preflight")
+          ? "cleanupBlocked" : "cleanupPartial", { n: cleanupNotice.removed.length })}</p>}
+        {!hasCleanupIssues && <p>{t("cleanupDone", { n: cleanupNotice.removed.length })}</p>}
+        {cleanupNotice.issues.length > 0 && <ul className="list-disc pl-4">
+          {cleanupNotice.issues.map(({ branch, reason, stage }) => <li key={branch}>
+            <bdi>{branch}</bdi> · {t(issueKey(reason))}
+            {!["preflight", "recheck"].includes(stage) && <> · {t(issueKey("cleanupStage_" + stage))}</>}
+          </li>)}
+        </ul>}
+        {hasCleanupIssues && <p>{t("cleanupManual")}</p>}
+      </div>
     )}
-    {confirmCleanup && !board.rows.some(busy) && (
+    {!board.rows.some(busy) && worktrees.length > 0 && !canCleanup && <p className={small}>{t("cleanupUnverified")} {t("cleanupManual")}</p>}
+    {confirmCleanup && (canCleanup || cleaning) && !board.rows.some(busy) && (
       <div className={card + " space-y-2"}>
-        <p className={small}>{t("cleanupConfirm", { n: worktreeBranches.length })}</p>
+        <p className={small}>{t("cleanupConfirm", { n: worktrees.length })}</p>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" size="xs" disabled={cleaning} onClick={() => setConfirmCleanup(false)}>{t("translation:common.cancel")}</Button>
           <Button variant="danger" size="xs" disabled={cleaning} onClick={() => void runCleanup()}>{t(cleaning ? "cleaning" : "cleanup")}</Button>
@@ -407,11 +463,12 @@ function Board({ board, source, open, stop, skip, start, integrate }: {
       </div>
     )}
     {!board.rows.some(busy) && <div className="flex flex-wrap justify-end gap-2">
-      {worktreeBranches.length > 0 && !confirmCleanup && (
+      {canCleanup && !confirmCleanup && (
         <Button variant="ghost" size="small" disabled={cleaning} onClick={() => setConfirmCleanup(true)}>{t("cleanup")}</Button>
       )}
-      <Button variant="secondary" size="small" onClick={start}>{t("start")}</Button>
-      {done > 0 && integrate && <Button variant="primary" size="small" onClick={integrate}>{t("integrate")}</Button>}
+      <Button variant="secondary" size="small" disabled={cleaning} onClick={start}>{t("start")}</Button>
+      {integrate && board.rows.some(row => row.status === "completed" && row.tree && !row.tree.issue) &&
+        <Button variant="primary" size="small" disabled={cleaning} onClick={integrate}>{t("integrate")}</Button>}
     </div>}
   </>;
 }

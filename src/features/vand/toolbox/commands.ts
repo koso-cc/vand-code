@@ -5,7 +5,7 @@ import { useSlashCommandStore } from "@/components/application/ai-chat/slash-com
 import { supportsWindowsVandOperations } from "../platform";
 import "./toolbox.copy";
 
-export const tools = ["memory", "code", "brief", "fix", "test", "fork", "review", "team", "roles", "backup"] as const;
+export const tools = ["memory", "code", "live", "brief", "fix", "test", "fork", "review", "team", "roles", "backup"] as const;
 export type Tool = typeof tools[number];
 export type Command = Tool | "tools";
 const names: readonly Command[] = ["tools", ...tools];
@@ -15,7 +15,7 @@ export type PanelRef = RefObject<(() => void) | null>;
 export type ToolRef = RefObject<((name: Command) => void) | null>;
 
 export function toolAvailable(name: Command): boolean {
-  return name !== "review" || supportsWindowsVandOperations();
+  return (name !== "review" && name !== "live") || supportsWindowsVandOperations();
 }
 
 function shadowed(name: Command, entries?: SlashCommandEntry[]) {
@@ -29,6 +29,8 @@ export function localCommand(value: string, entries?: SlashCommandEntry[]) {
 
 export function toolEntries(query: string, entries?: SlashCommandEntry[]): SlashCommandEntry[] {
   const q = query.trim().toLowerCase();
+  // An exact catalog command has priority over a substring of a local description.
+  if (names.some(name => name === q && shadowed(name, entries))) return [];
   return names.flatMap<SlashCommandEntry>(name => {
     const description = i18n.t("vandTools:" + name);
     return toolAvailable(name) && !shadowed(name, entries) && (name.includes(q) || description.toLowerCase().includes(q))

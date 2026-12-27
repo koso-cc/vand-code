@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { newId } from "@/lib/id";
 import { create } from "zustand";
 import { EFFORT_LEVELS } from "@/components/application/ai-chat/effort-levels";
 import { useChatStore, type ChatStore } from "@/features/chat/store";
@@ -38,6 +39,7 @@ export interface Member {
 }
 export interface Team {
   created: number;
+  runId?: string;
   parent: string | null;
   commit: string;
   model: string;
@@ -106,7 +108,8 @@ export function restoreTeam(key: string): Team | undefined {
         issue: typeof row.issue === "string" ? row.issue : undefined,
         status: ["completed", "failed", "cancelled"].includes(row.status) ? row.status : "unknown" };
     });
-    return { ...data, rows };
+    const runId = typeof data.runId === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(data.runId) ? data.runId : undefined;
+    return { ...data, runId, rows };
   } catch { return; }
 }
 
@@ -116,6 +119,14 @@ function save(key: string, board: Team) {
     localStorage.setItem(key, JSON.stringify({ ...board, rows: board.rows.map(({ runId: _, ...row }) => row) }));
   } catch { board = { ...board, unsaved: true }; }
   useTeams.setState({ [key]: board });
+}
+
+export function recordCleanedTrees(source: Source, board: Team, removed: string[]) {
+  const key = teamKey(source);
+  const current = useTeams.getState()[key] ?? board;
+  if (current.runId !== board.runId) return;
+  save(key, { ...current, rows: current.rows.map(row => row.tree && removed.includes(row.tree.branch)
+    ? { ...row, tree: undefined } : row) });
 }
 
 function stillSelected(source: Source, preview: Preview) {
@@ -162,7 +173,8 @@ export async function launchTeam(source: Source, preview: Preview, tasks: Assign
   const { workspace, profile } = source;
   const { model, provider, permission, commit, effort } = preview;
   const start = Math.max(Date.now(), (useTeams.getState()[key]?.created ?? 0) + 1);
-  save(key, { created: start, parent: source.sessionId, model, provider, permission, commit,
+  const runId = newId();
+  save(key, { created: start, runId, parent: source.sessionId, model, provider, permission, commit,
     rows: tasks.map(({ role, route, dependsOn }) => ({
       role, status: "pending", dependsOn, model: route?.model ?? model, provider: route?.provider ?? provider,
       groupName: route ? route.groupName : preview.groupName,
@@ -285,7 +297,7 @@ export async function launchTeam(source: Source, preview: Preview, tasks: Assign
       if (current().rows[i].status === "cancelled") continue;
       if (!stillSelected(source, preview)) throw "route";
       change(i, { status: "creating" });
-      const tree = await invoke<Tree>("vand_team_tree", { workspace, email: profile.email, commit });
+      const tree = await invoke<Tree>("vand_team_tree", { workspace, email: profile.email, commit, runId });
       change(i, { tree });
       if (tree.issue) throw tree.issue;
       if (!tree.path || paths.has(tree.path)) throw "register";

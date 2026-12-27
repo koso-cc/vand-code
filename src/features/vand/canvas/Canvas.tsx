@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
@@ -42,19 +42,27 @@ export default function Canvas(props:Props){
   const [failure,setFailure]=useState(false);
   const [refresh,setRefresh]=useState(0);
   const [groupId,setGroup]=useState(15);
-  const state=useStore(studio.state);
+  const loadStatus=useStore(studio.state,s=>s.loadStatus);
+  const loaded=loadStatus==="ready";
   useEffect(()=>{
+    if(!loaded)return;
     let active=true;
     setFailure(false);
     setGroups(undefined);
     void invoke("vand_plaza").then(data=>{if(active)setGroups(mediaGroups(data,profile))})
       .catch(()=>{if(active)setFailure(true)});
     return ()=>{active=false};
-  },[profile,refresh]);
-  const lib=state.lib;
+  },[loaded,profile,refresh]);
+  const lib=useStore(studio.state,s=>s.lib);
   const board=lib.boards.find(b=>b.id===lib.current)!;
   return <dialog ref={modal} className="va-root" aria-label={t("title")} onCancel={e=>{e.preventDefault();props.close()}}>
-    {!ready?null:state.damaged?<div className="va-actions"><p role="alert">{t("damaged")}</p><button onClick={props.close}>{t("back")}</button></div>:
+    {!ready?null:!loaded?<div className="va-banner">
+      <p role={loadStatus==="loading"?"status":"alert"}>{t(loadStatus==="loading"?"loadCanvas":loadStatus)}</p>
+      <div className="va-actions">
+        {loadStatus!=="loading"&&<button onClick={()=>void studio.hydrate()}>{t("retryLoad")}</button>}
+        <button onClick={props.close}>{t("back")}</button>
+      </div>
+    </div>:
     <ReactFlowProvider key={board.id}>
       <Editor {...props} board={board} groups={groups??[]} groupId={groupId} setGroup={setGroup}
         reload={()=>setRefresh(n=>n+1)} status={failure?"catalogError":!groups?"loading":!groups.length?"noModels":""}/>
@@ -65,7 +73,7 @@ type EditorProps=Props&{board:Board;groups:MediaGroup[];groupId:number;setGroup:
 function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,status}:EditorProps){
   const {t}=useTranslation("vandCanvas");
   const {t:movie}=useTranslation("vandTimeline");
-  const {lib,error,offline}=useStore(studio.state);
+  const {lib,error,saving,recovered,offline}=useStore(studio.state);
   const {jobs,imported}=lib;
   const [pane,setPane]=useState<Pane>("params");
   const [focus,setFocus]=useState(() => board.nodes.find(n=>["image","video","audio","music"].includes(n.data.kind))?.id);
@@ -82,6 +90,11 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
   const canvas=useReactFlow<Tile,Edge>();
   const viewport=useRef<HTMLDivElement>(null);
   const initialWidth=useRef(0);
+  const mounted=useRef(false);
+  useLayoutEffect(()=>{
+    mounted.current=true;
+    return ()=>{mounted.current=false};
+  },[]);
   useEffect(()=>{
     const el=viewport.current!;
     const resize=new ResizeObserver(entries=>{
@@ -103,7 +116,12 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
   const current=()=>studio.lib().boards.find(b=>b.id===board.id)!;
   function save(b:Board){
     const v=studio.lib();
+    if(!mounted.current||v.current!==board.id)return;
     studio.save({...v,boards:v.boards.map(x=>x.id===board.id?b:x)});
+  }
+  async function moveView(move:()=>Promise<boolean>){
+    if(!await move()||!mounted.current||studio.lib().current!==board.id)return;
+    save({...current(),view:canvas.getViewport()});
   }
   function remember(b:Board){
     undo.current=[...undo.current.slice(-39),b];redo.current=[];
@@ -227,6 +245,7 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
     if(focus&&nodeIds.includes(focus))setFocus(undefined);
   }
   const onNodesChange:OnNodesChange<Tile>=changes=>{
+    if(!mounted.current||studio.lib().current!==board.id)return;
     const b=current(), nodes=applyNodeChanges(changes,b.nodes);
     if(changes.some(c=>c.type==="position"||c.type==="dimensions"&&c.resizing)){
       if(!drag.current)drag.current=b;
@@ -239,6 +258,7 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
     }
   };
   const onEdgesChange:OnEdgesChange<Edge>=changes=>{
+    if(!mounted.current||studio.lib().current!==board.id)return;
     const b=current(),edges=applyEdgeChanges(changes,b.edges);
     if(changes.some(c=>c.type==="remove"))editBoard({...b,edges});else save({...b,edges});
   };
@@ -251,13 +271,15 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
   }
   function makeBoard(){
     const b=newBoard(t("untitled")+" "+(lib.boards.length+1));
-    studio.save({...lib,current:b.id,boards:[b,...lib.boards]});
+    const v=studio.lib();
+    studio.save({...v,current:b.id,boards:[b,...v.boards]});
   }
   function deleteBoard(){
-    if(jobs.some(j=>j.board===board.id&&pending(j))){warn("busy");setRemove(false);return}
-    const boards=lib.boards.filter(b=>b.id!==board.id);
+    const v=studio.lib();
+    if(v.jobs.some(j=>j.board===board.id&&pending(j))){warn("busy");setRemove(false);return}
+    const boards=v.boards.filter(b=>b.id!==board.id);
     if(!boards.length)boards.push(newBoard(t("untitled")));
-    studio.save({...lib,current:boards[0].id,boards});
+    studio.save({...v,current:boards[0].id,boards});
   }
   function duplicate(){
     const b=duplicateSelection(current(),selectedIds);
@@ -291,7 +313,7 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
       <header className="va-header">
         {action("back",<ArrowLeft/>,close)}
         <strong>V&amp; Canvas</strong>
-        <select aria-label={t("title")} value={board.id} onChange={e=>studio.save({...lib,current:e.target.value})}>
+        <select aria-label={t("title")} value={board.id} onChange={e=>studio.save({...studio.lib(),current:e.target.value})}>
           {lib.boards.filter(b=>!b.archived||b.id===board.id).map(b=><option key={b.id} value={b.id}>{b.name||t("untitled")}</option>)}
         </select>
         <button aria-label={movie("projectList")} title={movie("projectList")} onClick={()=>openPanel("projects")}><Folders/></button>
@@ -308,17 +330,23 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
           <Clapperboard/><span>{movie("cut")}</span>
         </button>
         <div className="va-spacer"/>
-        <small className="va-saved">{t(error?"saveError":"saved")}</small>
+        <small className="va-saved" role="status">{t(saving?"saving":error?"saveFailed":"saved")}</small>
         <button className="va-count" onClick={()=>panel("history")}><History/>{waiting||t("history")}</button>
       </header>
-      {error&&<div className="va-banner" role="alert">{t("saveError")}<button onClick={()=>studio.save(lib)}>{t("retry")}</button></div>}
+      {recovered&&<div className="va-banner" role="status">{t("recovered")}</div>}
+      {error&&<div className="va-banner" role="alert">{t("saveError")}<button disabled={saving} onClick={()=>void studio.retrySave()}>{t("retrySave")}</button></div>}
       {warning&&<div className="va-banner" role="alert">{t(warning)}{action("close",<X/>,()=>warn(""))}</div>}
       <div className="va-content">
         <div ref={viewport} className="va-viewport">
           <ReactFlow<Tile,Edge> nodes={board.nodes} edges={board.edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
             nodeTypes={nodeTypes} onConnect={connect} isValidConnection={e=>mayConnect(current(),e.source,e.target)}
             onNodeClick={(_,n)=>{setFocus(n.id);setPane("params")}}
-            onPaneClick={()=>setFocus(undefined)} onMoveEnd={(_,view)=>{setZoom(view.zoom);save({...current(),view})}}
+            onPaneClick={()=>setFocus(undefined)} onMoveEnd={(event,view)=>{
+              if(!mounted.current||studio.lib().current!==board.id)return;
+              setZoom(view.zoom);
+              // React Flow can emit a move on mount while fitting the restored board.
+              if(event)save({...current(),view});
+            }}
             fitView={!board.view} fitViewOptions={{padding:.13,maxZoom:1.12}} defaultViewport={board.view}
             minZoom={.12} maxZoom={2.25} deleteKeyCode={null} nodesConnectable nodesDraggable
             defaultEdgeOptions={{style:{stroke:"var(--va-wire)",strokeWidth:2}}}>
@@ -335,9 +363,9 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
           <div className="va-tools va-bottom">
             {action("undo",<Undo2/>,()=>rewind(true),!undo.current.length)}
             {action("redo",<Redo2/>,()=>rewind(false),!redo.current.length)}<i/>
-            {action("zoomOut",<Minus/>,()=>void canvas.zoomOut())}<small>{Math.round(zoom*100)}%</small>
-            {action("zoomIn",<Plus/>,()=>void canvas.zoomIn())}
-            {action("fit",<Scan/>,()=>void canvas.fitView({duration:200,padding:.14,maxZoom:1.1}))}
+            {action("zoomOut",<Minus/>,()=>void moveView(canvas.zoomOut))}<small>{Math.round(zoom*100)}%</small>
+            {action("zoomIn",<Plus/>,()=>void moveView(canvas.zoomIn))}
+            {action("fit",<Scan/>,()=>void moveView(()=>canvas.fitView({duration:200,padding:.14,maxZoom:1.1})))}
           </div>
           {!board.nodes.length&&<div className="va-empty-canvas">{t("emptyCanvas")}</div>}
         </div>
@@ -346,7 +374,7 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
           <div className="va-body" key={pane==="params"?pane+focus:pane}>
             {pane==="params"&&<>
               {!selected?<><label>{t("boardName")}<input autoFocus maxLength={60} value={board.name}
-                onChange={e=>editBoard({...board,name:e.target.value},"name")}/></label><p>{t("pick")}</p><p>{t("referenceTip")}</p></>:
+                onChange={e=>editBoard({...current(),name:e.target.value},"name")}/></label><p>{t("pick")}</p><p>{t("referenceTip")}</p></>:
                 selected.data.kind==="group"||selected.data.kind==="prompt"?<>
                   <label>{t(selected.data.kind)}<textarea rows={6} maxLength={4000} value={selected.data.text}
                     onChange={e=>change(selected.id,{text:e.target.value})}/></label>
@@ -361,7 +389,12 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
               {selected&&<button onClick={()=>erase([selected.id],[])}><Trash2/>{t("remove")}</button>}
             </>}
             {pane==="history"&&<>
-              {!jobs.length&&<p>{t("empty")}</p>}
+              {!jobs.length&&!lib.directorRuns?.length&&<p>{t("empty")}</p>}
+              {lib.directorRuns?.map(run=><div key={run.id} className="va-row">
+                <div className="va-line"><b>{t("directorRun")}</b><small>{new Date(run.created).toLocaleString()}</small></div>
+                <p className={run.status==="uncertain"?"va-error":""}>{t(run.status)}</p>
+                <small>{run.request.model}</small>
+              </div>)}
               {jobs.map(j=><div key={j.id} className="va-row">
                 <div className="va-line"><b>{t(j.request.kind)}</b><small>{new Date(j.created).toLocaleString()}</small></div>
                 <p className={["failed","expired","uncertain"].includes(j.status)?"va-error":""}>{t(offline.includes(j.id)?"reconnect":j.status==="failed"?j.error||j.status:j.status)}</p>
@@ -384,7 +417,7 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
               {!lib.prompts.length&&<p>{t("empty")}</p>}
               {lib.prompts.map((text,i)=><div key={i} className="va-row"><p>{text}</p>
                 <div className="va-actions"><button onClick={()=>add("prompt",{text})}>{t("add")}</button>
-                  <button onClick={()=>studio.save({...lib,prompts:lib.prompts.filter(p=>p!==text)})}>{t("remove")}</button></div></div>)}
+              <button onClick={()=>{const v=studio.lib();studio.save({...v,prompts:v.prompts.filter(p=>p!==text)})}}>{t("remove")}</button></div></div>)}
             </>}
             {pane==="models"&&<>
               {showStatus}
@@ -411,7 +444,7 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
         save={(editList,key)=>editBoard({...current(),editList},key?"cut-"+key:"")}/>}
       {panelOpen==="projects"&&<Projects studio={studio} close={()=>openPanel(undefined)}/>}
       {panelOpen==="library"&&<Collection studio={studio} board={board} assets={assets} close={()=>openPanel(undefined)} append={append} origin={center()}/>}
-      {templates&&<Blueprints profile={profile} close={()=>showTemplates(false)} onCreate={b=>{
+      {templates&&<Blueprints profile={profile} studio={studio} close={()=>showTemplates(false)} onCreate={b=>{
         const v=studio.lib();
         studio.save({...v,current:b.id,boards:[b,...v.boards]});
       }}/>}

@@ -157,13 +157,13 @@ function resultNode(board: Board, source: Tile, request: BatchRequest): Tile {
   return tile(kind, position, { text: prompt, group, model, size, resolution, duration, aspectRatio });
 }
 
-function removeUnsentNode(studio: Studio, boardId: string, nodeId: string, persist: boolean) {
+function removeUnsentNode(studio: Studio, boardId: string, nodeId: string) {
   const lib = studio.lib();
   if (lib.jobs.some(job => job.node === nodeId && job.board === boardId)) return;
   const boards = lib.boards.map(board => board.id !== boardId ? board : {
     ...board, nodes: board.nodes.filter(node => node.id !== nodeId), edges: board.edges.filter(edge => edge.target !== nodeId),
   });
-  if (!persist || !studio.save({ ...lib, boards })) studio.state.setState({ lib: { ...lib, boards } });
+  studio.save({ ...lib, boards });
 }
 
 function waitForJob(studio: Studio, boardId: string, nodeId: string, signal: AbortSignal): Promise<"finished" | StopReason> {
@@ -180,7 +180,10 @@ function waitForJob(studio: Studio, boardId: string, nodeId: string, signal: Abo
       const job = state.lib.jobs.find(candidate => candidate.board === boardId && candidate.node === nodeId);
       if (job?.status === "failed" || job?.status === "expired") return finish("failed");
       if (state.error || !job?.taskId || state.offline.includes(job.id)) return finish("uncertain");
-      if (job.status === "completed") return finish(job.asset?.mime.startsWith(`${job.request.kind}/`) ? "finished" : "uncertain");
+      if (job.status === "completed") {
+        if (!state.saving) finish(job.asset?.mime.startsWith(`${job.request.kind}/`) ? "finished" : "uncertain");
+        return;
+      }
       if (job.status !== "queued" && job.status !== "running") finish("uncertain");
     }
     const unsubscribe = studio.state.subscribe(check);
@@ -216,18 +219,18 @@ export async function runBatch(
       const next = { ...board, nodes: [...board.nodes, result],
         edges: [...board.edges, ...plan.referenceSources.map(id => link(id, result.id))] };
       if (!studio.save({ ...lib, boards: lib.boards.map(candidate => candidate.id === board.id ? next : candidate) })) {
-        removeUnsentNode(studio, board.id, result.id, false);
+        removeUnsentNode(studio, board.id, result.id);
         return stop("storage");
       }
       if (signal.aborted || currentPlan()?.signature !== plan.signature) {
-        removeUnsentNode(studio, board.id, result.id, true);
+        removeUnsentNode(studio, board.id, result.id);
         return stop(signal.aborted ? abortReason(signal) : "runChanged");
       }
 
       try {
-        if (!await studio.submit(board.id, result.id, request, jobCosts[index], approvalToken)) {
-          removeUnsentNode(studio, board.id, result.id, true);
-          return stop("storage");
+        if (!await studio.submit(board.id, result.id, request, jobCosts[index], approvalToken, signal)) {
+          removeUnsentNode(studio, board.id, result.id);
+          return stop(signal.aborted ? abortReason(signal) : lib.current !== studio.lib().current ? "runChanged" : "storage");
         }
       } catch {
         return stop("uncertain");

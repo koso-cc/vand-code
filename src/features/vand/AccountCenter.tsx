@@ -8,10 +8,12 @@ import { openExternal } from "@/lib/platform";
 import { APP_VERSION } from "@/version/app-version";
 import {
   allowances, authorizationInvalid, available, balanceWarning, finite, hasGroupSummary, isAuthorizationFailure,
-  money, usageTrend, weeklyUsage, type Profile, type Usage,
+  money, type Profile, type Usage,
 } from "./billing";
 
-import { CopyResult, DailyBudget, diagnosisReport, readBudget, usageTable } from "./UsageTools";
+import { CopyResult, diagnosisReport } from "./UsageTools";
+import { SpendingManager } from "./spending/SpendingManager";
+import { budgetReached, monthSpend, readBudgets, recentSpend, reportedTrend, reportingDayEnd, spendingAccount } from "./spending/spending-data";
 
 type Diagnosis = { site: boolean; gateway: boolean; authorized: boolean | null };
 type AuthAction = "idle" | "logout" | "revoking" | "login" | "cancelling";
@@ -21,11 +23,19 @@ function hasRunningTasks() {
   return Object.values(useChatStore.getState().bySession).some((session) => session.streaming || !!session.queue?.length);
 }
 
-export function AccountCenter({ profile, onProfileChange }: {
+type AccountCenterProps = {
   profile: Profile;
   onProfileChange: (profile: Profile | null) => void;
-}) {
-  const { t, i18n } = useTranslation("vand");
+};
+
+export function AccountCenter(props: AccountCenterProps) {
+  const account = spendingAccount(props.profile.email);
+  const authorization = JSON.stringify([account, props.profile.expires_at, props.profile.group_id, props.profile.group_ids]);
+  return <AccountCenterSession key={authorization} account={account} {...props}/>;
+}
+
+function AccountCenterSession({ account, profile, onProfileChange }: AccountCenterProps & { account: string }) {
+  const { t, i18n } = useTranslation(["vand", "vandSpending"]);
   const titleId = useId();
   const modal = useRef<HTMLDialogElement>(null);
   const mounted = useRef(true);
@@ -34,10 +44,11 @@ export function AccountCenter({ profile, onProfileChange }: {
   const diagnosing = useRef(false);
   const action = useRef<AuthAction>("idle");
   const [usage, setUsage] = useState<Usage>();
-  const [budget, setBudget] = useState(readBudget);
+  const [budgets, setBudgets] = useState(() => readBudgets(account));
   const [busy, setBusy] = useState(false);
-  const [stale, setStale] = useState(false);
+  const [usageFailure, setUsageFailure] = useState<"unavailable" | "permission">();
   const [updatedAt, setUpdatedAt] = useState<number>();
+  const [snapshotOld, setSnapshotOld] = useState(false);
   const [invalid, setInvalid] = useState(() => authorizationInvalid(profile));
   const [confirm, setConfirm] = useState(false);
   const [reauthConfirm, setReauthConfirm] = useState(false);
@@ -68,17 +79,25 @@ export function AccountCenter({ profile, onProfileChange }: {
       const data = await invoke<Usage | null>("vand_usage");
       if (!mounted.current || turn !== revision.current) return;
       if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid usage response");
-      setUsage(data);
-      setStale(false);
-      setInvalid(authorizationInvalid(profile, data));
-      setUpdatedAt(Date.now());
+      const expired = authorizationInvalid(profile, data);
+      setUsage(expired ? undefined : data);
+      setUsageFailure(undefined);
+      setInvalid(expired);
+      setUpdatedAt(expired ? undefined : Date.now());
+      setSnapshotOld(false);
     } catch (error) {
       if (!mounted.current || turn !== revision.current) return;
       if (isAuthorizationFailure(error)) {
         setInvalid(true);
         setUsage(undefined);
+        setUpdatedAt(undefined);
+        setUsageFailure(undefined);
+      } else if (/\bHTTP\s+403\b/i.test(String(error))) {
+        setUsage(undefined);
+        setUpdatedAt(undefined);
+        setUsageFailure("permission");
       } else {
-        setStale(true);
+        setUsageFailure("unavailable");
       }
     } finally {
       if (usageRequest.current === turn) usageRequest.current = null;
@@ -100,7 +119,6 @@ export function AccountCenter({ profile, onProfileChange }: {
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    setInvalid(authorizationInvalid(profile));
     const checkExpiry = () => {
       const remaining = Date.parse(profile.expires_at) - Date.now();
       if (remaining <= 0) setInvalid(true);
@@ -108,7 +126,18 @@ export function AccountCenter({ profile, onProfileChange }: {
     };
     checkExpiry();
     return () => clearTimeout(timer);
-  }, [profile]);
+  }, [profile.expires_at]);
+
+  useEffect(() => {
+    if (updatedAt === undefined) return;
+    const remaining = reportingDayEnd(updatedAt) - Date.now();
+    if (remaining <= 0) {
+      setSnapshotOld(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setSnapshotOld(true), remaining);
+    return () => window.clearTimeout(timer);
+  }, [updatedAt]);
 
   const changeAction = (next: AuthAction) => {
     action.current = next;
@@ -143,7 +172,7 @@ export function AccountCenter({ profile, onProfileChange }: {
       const next = await invoke<Profile | null>("vand_login");
       if (!mounted.current || turn !== revision.current) return;
       if (!next) throw new Error("Empty profile");
-      setStale(false);
+      setUsageFailure(undefined);
       setUpdatedAt(undefined);
       onProfileChange(next);
       window.location.reload();
@@ -230,16 +259,27 @@ export function AccountCenter({ profile, onProfileChange }: {
     }
   };
 
-  const remaining = available(usage);
+  const visibleUsage = invalid ? undefined : usage;
+  const trend = reportedTrend(visibleUsage);
+  const now = Date.now();
+  const snapshotExpired = updatedAt !== undefined && (snapshotOld || now >= reportingDayEnd(updatedAt));
+  const week = recentSpend(trend, snapshotExpired ? updatedAt : now);
+  const month = monthSpend(trend, now, !snapshotExpired);
+  const stale = usageFailure === "unavailable" || snapshotExpired;
+  const blocked = invalid ? "authorization" : usageFailure === "permission" ? "permission" : undefined;
+  const remaining = available(visibleUsage);
+  const limits = allowances(visibleUsage);
   const summaryOnly = hasGroupSummary(profile);
-  const warning = !stale && !invalid ? balanceWarning(usage) : undefined;
+  const warning = !stale && !blocked ? balanceWarning(visibleUsage) : undefined;
   const authBusy = authAction !== "idle";
   const groups = profile.group_names?.filter((name) => name.trim()) ?? [];
   const expiry = Date.parse(profile.expires_at);
   const expiryLabel = Number.isFinite(expiry) ? new Date(expiry).toLocaleDateString(i18n.language) : "—";
-  const today = !stale && !invalid ? usage?.usage?.today?.actual_cost : undefined;
-  const budgetReached = budget !== null && finite(today) && today >= budget;
-  const status = invalid ? t("invalidShort") : warning ? t(warning) : budgetReached ? t("overBudget") : `${profile.group_name} · ${money(remaining.value)}`;
+  const dailyReached = !stale && !blocked && budgetReached(visibleUsage?.usage?.today?.actual_cost, budgets.daily);
+  const monthlyReached = !stale && !blocked && budgetReached(month?.summary?.actual_cost, budgets.monthly);
+  const budgetAlert = dailyReached ? t("overBudget") : monthlyReached ? t("vandSpending:monthAlertShort") : undefined;
+  const status = invalid ? t("invalidShort") : usageFailure ? t("stale") : stale ? t("vandSpending:refreshNeeded")
+    : warning ? t(warning) : budgetAlert ?? `${profile.group_name} · ${money(remaining.value)}`;
 
   const requestReauthorization = () => {
     if (hasRunningTasks() || action.current !== "idle") return;
@@ -254,8 +294,8 @@ export function AccountCenter({ profile, onProfileChange }: {
       void refresh();
     }}>
       <img src="/app-icon.png" alt="" />
-      <span className="vc-account-copy"><b>{profile.email}</b><small>{stale && !invalid ? t("stale") : status}</small></span>
-      {(warning || invalid || budgetReached) && <CircleAlert className="vc-account-warning" size={14} aria-label={status}/>}
+      <span className="vc-account-copy"><b>{profile.email}</b><small>{status}</small></span>
+      {(warning || invalid || budgetAlert) && <CircleAlert className="vc-account-warning" size={14} aria-label={status}/>}
       <ChevronRight size={14}/>
     </button>
     {createPortal(<dialog ref={modal} className="vc-dialog" aria-labelledby={titleId}
@@ -305,19 +345,20 @@ export function AccountCenter({ profile, onProfileChange }: {
         {warning && <p className="vc-balance-warning" role="status"><CircleAlert size={14}/>{t(warning)} · {t(remaining.label)} {money(remaining.value)}</p>}
       </section>
 
-      {allowances(usage).length > 0 && <div className="vc-allowances">{allowances(usage).map((item, index) =>
+      {limits.length > 0 && <div className="vc-allowances">{limits.map((item, index) =>
         <div className="vc-allowance" key={`${item.label}-${index}`}>
           <div><span>{t(item.label)}</span><span>{money(item.remaining)} / {money(item.limit)}</span></div>
           {finite(item.remaining) && <progress value={Math.max(0, Math.min(item.limit, item.remaining))} max={item.limit} aria-label={t(item.label)}/>}
           {item.resetAt && Number.isFinite(Date.parse(item.resetAt)) && <small>{t("resetsAt", { date: new Date(item.resetAt).toLocaleString(i18n.language) })}</small>}
         </div>)}</div>}
-      {usage?.subscription?.expires_at && Number.isFinite(Date.parse(usage.subscription.expires_at)) &&
-        <p className="vc-plan-expiry">{t("planExpires", { date: new Date(usage.subscription.expires_at).toLocaleDateString(i18n.language) })}</p>}
+      {visibleUsage?.subscription?.expires_at && Number.isFinite(Date.parse(visibleUsage.subscription.expires_at)) &&
+        <p className="vc-plan-expiry">{t("planExpires", { date: new Date(visibleUsage.subscription.expires_at).toLocaleDateString(i18n.language) })}</p>}
 
-      {stale && <div className="vc-message" role="status"><span>{t("stale")}{updatedAt && ` · ${t("lastUpdated", { time: new Date(updatedAt).toLocaleTimeString(i18n.language) })}`}</span>
+      {stale && !blocked && <div className="vc-message" role="status"><span>{t(usageFailure ? "stale" : "vandSpending:refreshNeeded")}{updatedAt !== undefined && ` · ${t("lastUpdated", { time: new Date(updatedAt).toLocaleString(i18n.language) })}`}</span>
         <button type="button" disabled={busy || authBusy} onClick={() => void refresh()}>{t("retry")}</button></div>}
-      <UsageStatistics usage={usage} busy={busy} stale={stale || invalid} />
-      <DailyBudget spent={today} budget={budget} setBudget={setBudget}/>
+      <SpendingManager account={account} usage={visibleUsage} trend={week} month={month} busy={busy}
+        stale={stale} blocked={blocked} budgets={budgets}
+        onBudgetChange={(period, amount) => setBudgets((current) => ({ ...current, [period]: amount }))}/>
 
       <section className="vc-diagnosis-section" aria-busy={diagnosisBusy}>
         <div className="vc-section-heading"><h3>{t("connection")}</h3>
@@ -353,50 +394,4 @@ function DiagnosisRow({ label, value }: { label: string; value: boolean | null }
   return <div className="vc-diagnosis-row"><span>{label}</span>
     <span className={`vc-diagnosis-state ${value === true ? "is-online" : value === false ? "is-offline" : "is-unknown"}`}>
       <i aria-hidden="true"/>{t(value === true ? "connected" : value === false ? "disconnected" : "unknown")}</span></div>;
-}
-
-function UsageStatistics({ usage, busy, stale }: { usage?: Usage; busy: boolean; stale: boolean }) {
-  const [selectedDate, selectDate] = useState<string>();
-  const { t, i18n } = useTranslation("vand");
-  const [period, setPeriod] = useState<"today" | "week" | "total">("today");
-  const trend = usageTrend(usage);
-  const selected = trend?.find((point) => point.date === selectedDate);
-  const summary = selected ?? (period === "week" ? weeklyUsage(trend) : usage?.usage?.[period]);
-  const maxCost = Math.max(0, ...(trend ?? []).map((point) => finite(point.actual_cost) ? point.actual_cost : 0));
-  const count = (value?: number | null) => finite(value) ? value.toLocaleString(i18n.language) : "—";
-  const dateLabel = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString(i18n.language, { month: "numeric", day: "numeric" });
-
-  return <section className="vc-usage-section" aria-busy={busy}>
-    <div className="vc-section-heading"><h3>{selected ? dateLabel(selected.date) : t("usage")}</h3>
-      <div className="vc-periods" role="group" aria-label={t("usagePeriod")}>
-        {(["today", "week", "total"] as const).map((value) => <button type="button" key={value}
-          aria-pressed={!selected && period === value} onClick={() => { selectDate(undefined); setPeriod(value); }}>{t(value)}</button>)}
-      </div>
-    </div>
-    <dl className="vc-usage-grid">
-      <div><dt>{t("cost")}</dt><dd>{money(summary?.actual_cost)}</dd></div>
-      <div><dt>{t("requests")}</dt><dd>{count(summary?.requests)}</dd></div>
-      <div><dt>{t("tokens")}</dt><dd>{count(summary?.total_tokens)}</dd></div>
-    </dl>
-    <figure className="vc-trend-figure">
-      <figcaption className="vc-section-heading">{t("usageTrendLabel")}
-        {!stale && !!trend?.length && <CopyResult value={usageTable(trend)} label={t("copyUsage")}/>}
-      </figcaption>
-      {trend && trend.length > 0 ? <>
-        <div className="vc-trend">{trend.map((point) =>
-          <button type="button" className="vc-trend-day" key={point.date} aria-pressed={selected?.date === point.date}
-            onClick={() => selectDate(selected?.date === point.date ? undefined : point.date)} title={t("dayUsage", {
-            date: dateLabel(point.date), cost: money(point.actual_cost), requests: count(point.requests), tokens: count(point.total_tokens),
-          })}>
-            <span className="vc-trend-track"><span style={{ height: `${maxCost > 0 && finite(point.actual_cost) ? Math.max(0, point.actual_cost) / maxCost * 100 : 0}%` }}/></span>
-            <small>{dateLabel(point.date)}</small>
-          </button>)}</div>
-        <table className="vc-sr-only"><caption>{t("usageTrendLabel")}</caption>
-          <thead><tr><th>{t("date")}</th><th>{t("cost")}</th><th>{t("requests")}</th><th>{t("tokens")}</th></tr></thead>
-          <tbody>{trend.map((point) => <tr key={point.date}><td>{point.date}</td><td>{money(point.actual_cost)}</td><td>{count(point.requests)}</td><td>{count(point.total_tokens)}</td></tr>)}</tbody>
-        </table>
-      </> : <div className="vc-trend-empty">{t(busy && !usage ? "loadingUsage" : trend ? "noUsage" : "usageUnavailable")}</div>}
-    </figure>
-    <p className="vc-usage-scope">{t("usageScope")}</p>
-  </section>;
 }

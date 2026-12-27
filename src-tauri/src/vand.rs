@@ -697,7 +697,8 @@ pub(crate) async fn vand_logout(window: tauri::WebviewWindow) -> Result<bool, St
 
 #[tauri::command]
 pub(crate) async fn vand_usage() -> Result<Value, String> {
-    gateway_json("/usage?days=7").await
+    // A single request covers every day in the current calendar month.
+    gateway_json("/usage?days=31").await
 }
 
 #[tauri::command]
