@@ -5,10 +5,16 @@ import { useSlashCommandStore } from "@/components/application/ai-chat/slash-com
 import { supportsWindowsVandOperations } from "../platform";
 import "./toolbox.copy";
 
-export const tools = ["memory", "code", "live", "brief", "fix", "test", "fork", "review", "team", "roles", "backup"] as const;
+export const tools = ["context", "memory", "fork", "backup", "code", "review", "fix", "test", "live", "team", "tasks", "roles", "brief"] as const;
 export type Tool = typeof tools[number];
 export type Command = Tool | "tools";
 const names: readonly Command[] = ["tools", ...tools];
+
+export const toolGroups: readonly { key: "groupSession" | "groupCode" | "groupTeam"; items: readonly Tool[] }[] = [
+  { key: "groupSession", items: ["context", "memory", "fork", "backup"] },
+  { key: "groupCode", items: ["code", "review", "fix", "test", "live"] },
+  { key: "groupTeam", items: ["team", "tasks", "roles", "brief"] },
+];
 
 export const ToolboxEnabled = createContext(false);
 export type PanelRef = RefObject<(() => void) | null>;
@@ -44,6 +50,8 @@ export function useToolCommands(enabled: boolean, root: string, submit: (value: 
   const open = useRef<((name: Command) => void) | null>(null);
   const review = useRef<(() => void) | null>(null);
   const team = useRef<(() => void) | null>(null);
+  const tasks = useRef<(() => void) | null>(null);
+  const context = useRef<(() => void) | null>(null);
   const dispatch = useCallback((value: string) => {
     const name = enabled && localCommand(value, useSlashCommandStore.getState().byRoot[root]?.entries);
     if (!name) return submit(value);
@@ -52,5 +60,5 @@ export function useToolCommands(enabled: boolean, root: string, submit: (value: 
     setDraft("");
     open.current(name);
   }, [enabled, root, submit, setDraft]);
-  return { open, review, team, dispatch };
+  return { open, review, team, tasks, context, dispatch };
 }

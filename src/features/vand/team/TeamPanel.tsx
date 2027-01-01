@@ -29,7 +29,7 @@ const card = "rounded-xl border border-border-button-default p-3";
 const small = "text-caption-1-regular text-text-secondary";
 const line = "flex flex-wrap items-center justify-between gap-2";
 
-export const TeamPanel = memo(function TeamPanel({ openPanel, ...source }: Source & { openPanel?: React.RefObject<(() => void) | null> }) {
+export const TeamPanel = memo(function TeamPanel({ openPanel, quietWhenIdle = false, ...source }: Source & { openPanel?: React.RefObject<(() => void) | null>; quietWhenIdle?: boolean }) {
   const { t } = useTranslation("vandTeam");
   const [open, setOpen] = useState(false);
   const workspaceKind = useChatStore(s => s.workspaces.find(w => w.path === source.workspace)?.kind);
@@ -37,8 +37,10 @@ export const TeamPanel = memo(function TeamPanel({ openPanel, ...source }: Sourc
   useImperativeHandle(workspaceKind === "worktree" ? undefined : openPanel, () => () => setOpen(true), []);
   if (workspaceKind === "worktree") return null;
   return <>
-    <Button variant="ghost" size="xs" leadingIcon={Users} aria-haspopup="dialog" aria-expanded={open}
-      onClick={() => setOpen(true)}>{t("title")}{running > 0 && <span className="vr-pending-count">{running}</span>}</Button>
+    {(!quietWhenIdle || running > 0) && (
+      <Button variant="ghost" size="xs" leadingIcon={Users} aria-haspopup="dialog" aria-expanded={open}
+        onClick={() => setOpen(true)}>{t("title")}{running > 0 && <span className="vr-pending-count">{running}</span>}</Button>
+    )}
     {open && <TeamDialog source={source} close={() => setOpen(false)} />}
   </>;
 });

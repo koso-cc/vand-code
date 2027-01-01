@@ -37,15 +37,19 @@ interface TaskReviewProps {
   children?: React.ReactNode;
   workspace: string;
   sessionId: string | null;
+  quietWhenIdle?: boolean;
 }
 
-export const TaskReview = memo(function TaskReview({ children, ...props }: TaskReviewProps) {
+export const TaskReview = memo(function TaskReview({ children, quietWhenIdle = false, ...props }: TaskReviewProps) {
   const wide = useChatStore((state) => state.wideLayout);
+  if (supportsWindowsVandOperations()) {
+    return <WindowsTaskReview quietWhenIdle={quietWhenIdle} wide={wide} {...props}>{children}</WindowsTaskReview>;
+  }
   return (
-    <div className="vr-entry px-4">
+    <div className={quietWhenIdle ? "vr-entry vr-entry-quiet px-4" : "vr-entry px-4"}>
       <div className={centerColumnClass(wide)}>
         <div className="vr-trigger-row">
-          {supportsWindowsVandOperations() ? <WindowsTaskReview {...props}>{children}</WindowsTaskReview> : children}
+          {children}
         </div>
       </div>
     </div>
@@ -53,7 +57,7 @@ export const TaskReview = memo(function TaskReview({ children, ...props }: TaskR
 });
 
 /** Review is scoped to the account, project, and active conversation. */
-function WindowsTaskReview({ workspace, sessionId, children, openPanel }: TaskReviewProps) {
+function WindowsTaskReview({ workspace, sessionId, children, openPanel, quietWhenIdle = false, wide }: TaskReviewProps & { wide: boolean }) {
   const { t } = useTranslation("vandReview");
   const [open, setOpen] = useState(false);
   const [initialQuery, setInitialQuery] = useState("");
@@ -162,21 +166,30 @@ function WindowsTaskReview({ workspace, sessionId, children, openPanel }: TaskRe
   }, [workspace, pending]);
   const pendingLabel = t("pendingCount", { count: pending });
   const warning = archiveError || history.failed;
+  const showTrigger = !quietWhenIdle || pending > 0 || warning;
 
   return (
     <>
-      <Button variant="ghost" size="xs" leadingIcon={ClipboardList}
-        aria-haspopup="dialog" aria-expanded={open}
-        aria-label={pending ? t("title") + " · " + pendingLabel : t("title")}
-        onClick={show}>
-        {t("title")}
-        {pending > 0 && <span className="vr-pending-count" aria-hidden="true">{pending}</span>}
-      </Button>
-      {children}
+      <div className={quietWhenIdle ? "vr-entry vr-entry-quiet px-4" : "vr-entry px-4"}>
+        <div className={centerColumnClass(wide)}>
+          <div className="vr-trigger-row">
+            {showTrigger && (
+              <Button variant="ghost" size="xs" leadingIcon={ClipboardList}
+                aria-haspopup="dialog" aria-expanded={open}
+                aria-label={pending ? t("title") + " · " + pendingLabel : t("title")}
+                onClick={show}>
+                {t("title")}
+                {pending > 0 && <span className="vr-pending-count" aria-hidden="true">{pending}</span>}
+              </Button>
+            )}
+            {children}
+            {warning && !open && <span role="status" className="text-caption-1-regular text-text-warning-primary">
+              {archiveError ? t("archiveError") : t("listError")}
+            </span>}
+          </div>
+        </div>
+      </div>
       <span className="sr-only" role="status">{history.revision > 0 ? pendingLabel : ""}</span>
-      {warning && !open && <span role="status" className="text-caption-1-regular text-text-warning-primary">
-        {archiveError ? t("archiveError") : t("listError")}
-      </span>}
       {open && <ReviewDialog
         key={`${sessionId ?? ""}:${initialQuery}`}
         workspace={workspace} sessionId={sessionId} initialQuery={initialQuery} history={history} saving={saving}

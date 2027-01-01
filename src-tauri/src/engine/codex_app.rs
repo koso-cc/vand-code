@@ -2211,6 +2211,25 @@ fn initialize_params(experimental: bool) -> Value {
     })
 }
 
+fn attaches_vand_checklist(req: &SendRequest, is_chat: bool, managed_codex: bool) -> bool {
+    req.session_id.is_none()
+        && is_chat
+        && managed_codex
+        && !codex_read_only::requested(req)
+}
+
+fn requires_experimental_api(
+    req: &SendRequest,
+    decision: Option<&DecisionCheck>,
+    attaches_checklist: bool,
+) -> bool {
+    req.session_id.is_some()
+        || codex_read_only::requested(req)
+        || decision.is_some()
+        || req.permission.as_deref() == Some("plan")
+        || attaches_checklist
+}
+
 /// `initialize` → thread → [plan-item verification] → `turn/start`, up to the
 /// turn's acknowledgement. `decision` marks a plan-decision turn: the reviewed
 /// plan item is re-fetched and compared first, and the turn starts in the
@@ -2233,10 +2252,14 @@ async fn handshake_and_start(
     // turn — there is no degraded fallback.
     // Codex 0.150 requires this opt-in for `thread/resume.excludeTurns`;
     // the field is stable from 0.151, which also accepts the capability.
-    let experimental = req.session_id.is_some()
-        || codex_read_only::requested(req)
-        || decision.is_some()
-        || req.permission.as_deref() == Some("plan");
+    // `thread/start.dynamicTools` (used for the V& Code checklist tool) is
+    // also gated behind `experimentalApi` by the app-server schema.
+    let attaches_checklist = attaches_vand_checklist(
+        req,
+        core.sink.is_chat(),
+        super::vand_code::manages("codex"),
+    );
+    let experimental = requires_experimental_api(req, decision, attaches_checklist);
     let key = server
         .request("initialize", initialize_params(experimental))
         .await?;
@@ -2301,11 +2324,7 @@ async fn handshake_and_start(
     params["cwd"] = json!(req.workspace.to_string_lossy());
     params["sandbox"] = json!(sandbox_for(req.permission.as_deref()));
     params["approvalPolicy"] = json!("never");
-    if method == "thread/start"
-        && core.sink.is_chat()
-        && super::vand_code::manages("codex")
-        && !codex_read_only::requested(req)
-    {
+    if method == "thread/start" && attaches_checklist {
         params["dynamicTools"] = json!([checklist_tool()]);
     }
     if codex_read_only::requested(req) {
@@ -3413,14 +3432,19 @@ const methods = ['initialize', resumed ? 'thread/resume' : 'thread/start'];
 if (mode === 'decision') methods.push('thread/turns/list');
 methods.push('turn/start');
 let step = 0;
+let initExperimental = false;
 require('node:readline').createInterface({input: process.stdin}).on('line', line => {
   const {id, method, params} = JSON.parse(line);
   assert.equal(method, methods[step++]);
   let result;
   if (method === 'initialize') {
-    assert.equal(params.capabilities.experimentalApi, resumed);
+    initExperimental = Boolean(params.capabilities && params.capabilities.experimentalApi);
+    assert.equal(initExperimental, resumed);
     result = {};
   } else if (method === 'thread/resume' || method === 'thread/start') {
+    if (params.dynamicTools !== undefined) {
+      assert.equal(initExperimental, true, 'thread/start.dynamicTools requires experimentalApi capability');
+    }
     assert.equal(params.approvalPolicy, 'never');
     assert.equal(params.sandbox, 'workspace-write');
     assert.equal(params.excludeTurns, resumed ? true : undefined);
@@ -4713,6 +4737,58 @@ require('node:readline').createInterface({input: process.stdin}).on('line', line
         assert_eq!(events.len(), 1, "{events:?}");
         assert_eq!(events[0].0, "message");
         assert_eq!(events[0].1["text"], json!("working on it"));
+    }
+
+    #[test]
+    fn vand_checklist_on_new_thread_enables_experimental_api() {
+        let base = SendRequest {
+            session_id: None,
+            workspace: std::env::temp_dir(),
+            prompt: "Hello".into(),
+            prompt_contributions: Vec::new(),
+            native_compact: false,
+            images: Vec::new(),
+            model: None,
+            effort: None,
+            service_tier: None,
+            permission: Some("auto".into()),
+            additional_dirs: Vec::new(),
+            provider_id: None,
+            computer_use: None,
+            memory_bot: None,
+            allowed_tools: None,
+            no_tools: false,
+            workspace_extensions: false,
+        };
+        // Managed V& Code new chat thread attaches dynamicTools and MUST opt into experimentalApi.
+        let managed_new = attaches_vand_checklist(&base, true, true);
+        assert!(managed_new);
+        assert!(requires_experimental_api(&base, None, managed_new));
+
+        // Non-chat sinks, unmanaged Codex, resumed threads, and read-only planning do not attach checklist.
+        assert!(!attaches_vand_checklist(&base, false, true));
+        assert!(!attaches_vand_checklist(&base, true, false));
+        assert!(!requires_experimental_api(&base, None, false));
+
+        let resumed = SendRequest {
+            session_id: Some("thread-1".into()),
+            ..base.clone()
+        };
+        assert!(!attaches_vand_checklist(&resumed, true, true));
+        assert!(requires_experimental_api(&resumed, None, false));
+
+        let read_only = SendRequest {
+            permission: Some(codex_read_only::PERMISSION.into()),
+            ..base.clone()
+        };
+        assert!(!attaches_vand_checklist(&read_only, true, true));
+        assert!(requires_experimental_api(&read_only, None, false));
+
+        let plan_mode = SendRequest {
+            permission: Some("plan".into()),
+            ..base
+        };
+        assert!(requires_experimental_api(&plan_mode, None, false));
     }
 
     #[tokio::test]

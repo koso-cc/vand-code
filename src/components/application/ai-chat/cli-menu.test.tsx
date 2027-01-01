@@ -255,4 +255,38 @@ describe("CliMenu flyout switching", () => {
     await click(engineRow("Claude")!);
     expect(flyoutTitle()).toBe("Claude Code 引擎");
   });
+
+  it("compact 模式仅展示推理强度与速度面板，不重复展开引擎和模型列表", async () => {
+    const onEffortChange = vi.fn();
+    act(() => root.render(
+      <CliMenu
+        compact
+        options={OPTIONS}
+        value="codex"
+        onChange={() => {}}
+        modelsByEngine={MODELS}
+        models={{ codex: "gpt-6-astra" }}
+        onModelChange={() => {}}
+        efforts={{ codex: "high" }}
+        onEffortChange={onEffortChange}
+        channelsByEngine={CHANNELS}
+        selectedChannels={{ codex: "c1" }}
+        onChannelChange={() => {}}
+        ompServiceTier={null}
+        onOmpServiceTierChange={async () => {}}
+        codexServiceTier={null}
+        onCodexServiceTierChange={async () => {}}
+      />,
+    ));
+    const trigger = container.querySelector<HTMLButtonElement>("button")!;
+    expect(trigger.textContent).not.toContain("Fast");
+    await act(async () => {
+      trigger.click();
+    });
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(engineRow("Claude")).toBeNull();
+    expect(flyoutTitle()).toBeNull();
+    expect(dialog?.querySelector('input[type="range"]')).not.toBeNull();
+  });
 });

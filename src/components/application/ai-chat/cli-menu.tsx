@@ -20,7 +20,7 @@ import { MOBILE_MEDIA, useMediaQuery } from "@/hooks/use-media-query";
 import { cx } from "@/utils/cx";
 import { usePopoverState } from "@/utils/use-dismiss-on-outside-press";
 import { EFFORT_LEVELS, EFFORT_LABEL_KEYS, supportsEffort, type EffortLevel } from "./effort-levels";
-import { EngineFlyout, EngineModelPanel, type ChannelOption } from "./engine-model-panel";
+import { CompactEffortPanel, EngineFlyout, EngineModelPanel, type ChannelOption } from "./engine-model-panel";
 import { useLockedMinWidth } from "./use-locked-min-width";
 
 export type { EffortLevel } from "./effort-levels";
@@ -42,6 +42,13 @@ const CLI_POPOVER_CLASSES = menuPopoverSurface({
   origin: "origin-bottom-left",
   radius: "rounded-lg",
   padding: "p-1",
+});
+
+const COMPACT_EFFORT_POPOVER_CLASSES = menuPopoverSurface({
+  width: "w-[264px]",
+  origin: "origin-bottom-left",
+  radius: "rounded-[20px]",
+  padding: "p-2",
 });
 
 /* ------------------------------------------------------------- engine picker */
@@ -179,8 +186,9 @@ function CliMenuTrigger({
     (engine === "omp" && supportsOmpFastMode(modelId) && ompServiceTier === "priority") ||
     (engine === "codex" && codexServiceTier === "priority");
   // Snapshot width on open; clear on close. Shorter model labels then can't
-  // shrink the trigger mid-session and slide the popover.
-  const lockedMinWidth = useLockedMinWidth(isOpen, triggerRef);
+  // shrink the trigger mid-session and slide the popover (only needed for
+  // non-compact `top end` placement; compact anchors at `top start`).
+  const lockedMinWidth = useLockedMinWidth(isOpen && !compact, triggerRef);
   const hasEffort = supportsEffort(engine);
   const selectionLabel = `${engineName}${model ? ` / ${model.label}` : ""}${hasEffort ? ` · ${t(EFFORT_LABEL_KEYS[effort])}` : ""}`;
   return (
@@ -189,7 +197,12 @@ function CliMenuTrigger({
         ref={triggerRef}
         aria-label={selectionLabel}
         style={lockedMinWidth ? { minWidth: lockedMinWidth } : undefined}
-        className="group flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+        className={cx(
+          "group flex min-w-0 cursor-pointer items-center gap-1.5 outline-none transition-colors duration-150 ease focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+          compact
+            ? cx("h-[30px] shrink-0 rounded-full py-[5px] pr-2.5 pl-2 hover:bg-background-primary-hover", isOpen && "bg-background-primary-hover")
+            : "rounded-md px-1.5 py-1",
+        )}
       >
         <EngineIcon engine={engine} size={16} className="shrink-0 text-foreground-icon-secondary" />
         <span className="flex min-w-0 items-center gap-1 text-body-2-medium whitespace-nowrap text-text-secondary transition-colors duration-150 ease group-hover:text-text-primary">
@@ -208,16 +221,26 @@ function CliMenuTrigger({
                 ·
               </span>}
               {/* Reserve the widest localized level so the right-aligned popover stays put. */}
-              <span className="inline-grid shrink-0 max-md:hidden">
-                {EFFORT_LEVELS.map(level => (
-                  <span key={level} aria-hidden={level !== effort} className={cx("col-start-1 row-start-1", level !== effort && "invisible")}>
-                    {t(EFFORT_LABEL_KEYS[level])}
-                  </span>
-                ))}
+              <span className={cx("shrink-0 max-md:hidden", compact ? "inline-block" : "inline-grid")}>
+                {compact ? (
+                  t(EFFORT_LABEL_KEYS[effort])
+                ) : (
+                  EFFORT_LEVELS.map(level => (
+                    <span key={level} aria-hidden={level !== effort} className={cx("col-start-1 row-start-1", level !== effort && "invisible")}>
+                      {t(EFFORT_LABEL_KEYS[level])}
+                    </span>
+                  ))
+                )}
               </span>
             </>
           )}
-          {(!compact || showFast) && ((engine === "omp" && supportsOmpFastMode(modelId)) || engine === "codex") ? (
+          {compact ? (
+            showFast ? (
+              <span className="rounded-full bg-background-tertiary-default px-1.5 py-px text-caption-2-medium text-text-primary">
+                Fast
+              </span>
+            ) : null
+          ) : (engine === "omp" && supportsOmpFastMode(modelId)) || engine === "codex" ? (
             <span aria-hidden={!showFast} className={cx("w-7 shrink-0 text-center text-text-primary", !showFast && "invisible")}>Fast</span>
           ) : null}
         </span>
@@ -614,37 +637,50 @@ export function CliMenu({
       <AriaPopover
         ref={popoverRef}
         isNonModal
-        placement="top end"
+        placement={compact ? "top start" : "top end"}
         offset={8}
-        className={CLI_POPOVER_CLASSES}
+        className={compact ? COMPACT_EFFORT_POPOVER_CLASSES : CLI_POPOVER_CLASSES}
       >
         <AriaDialog aria-label={t("chat.cliPicker")} className="outline-none">
-          <EngineMenuBody
-            options={options}
-            value={value}
-            openEngine={openEngine}
-            modelsByEngine={modelsByEngine}
-            models={models}
-            efforts={efforts}
-            query={query}
-            onQueryChange={setQuery}
-            isMobile={isMobile}
-            onSelectEngine={selectEngine}
-            onHoverEngine={hoverEngine}
-            onHoverEngineEnd={clearHoverTimer}
-            onFocusEngine={focusEngine}
-            onPickModel={pickModel}
-            onEffortChange={onEffortChange}
-            channelsByEngine={channelsByEngine}
-            selectedChannels={selectedChannels}
-            onPickChannel={pickChannel}
-            ompServiceTier={ompServiceTier}
-            onOmpServiceTierChange={onOmpServiceTierChange}
-            codexServiceTier={codexServiceTier}
-            onCodexServiceTierChange={onCodexServiceTierChange}
-            onRefreshModels={onRefreshModels}
-            loadingEngines={loadingEngines}
-          />
+          {compact ? (
+            <CompactEffortPanel
+              engineId={value}
+              selectedModelId={selectedModelId}
+              effort={triggerEffort}
+              onEffortChange={onEffortChange}
+              ompServiceTier={ompServiceTier}
+              onOmpServiceTierChange={onOmpServiceTierChange}
+              codexServiceTier={codexServiceTier}
+              onCodexServiceTierChange={onCodexServiceTierChange}
+            />
+          ) : (
+            <EngineMenuBody
+              options={options}
+              value={value}
+              openEngine={openEngine}
+              modelsByEngine={modelsByEngine}
+              models={models}
+              efforts={efforts}
+              query={query}
+              onQueryChange={setQuery}
+              isMobile={isMobile}
+              onSelectEngine={selectEngine}
+              onHoverEngine={hoverEngine}
+              onHoverEngineEnd={clearHoverTimer}
+              onFocusEngine={focusEngine}
+              onPickModel={pickModel}
+              onEffortChange={onEffortChange}
+              channelsByEngine={channelsByEngine}
+              selectedChannels={selectedChannels}
+              onPickChannel={pickChannel}
+              ompServiceTier={ompServiceTier}
+              onOmpServiceTierChange={onOmpServiceTierChange}
+              codexServiceTier={codexServiceTier}
+              onCodexServiceTierChange={onCodexServiceTierChange}
+              onRefreshModels={onRefreshModels}
+              loadingEngines={loadingEngines}
+            />
+          )}
         </AriaDialog>
       </AriaPopover>
     </AriaDialogTrigger>

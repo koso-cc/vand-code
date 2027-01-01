@@ -35,7 +35,7 @@ import { useVandProfile } from "@/features/vand/VandAccount";
 import { VandSessionPicker } from "@/features/vand/VandSessionPicker";
 import { TaskCenter } from "@/features/vand/tasks/TaskCenter";
 import { ToolboxEnabled, useToolCommands } from "@/features/vand/toolbox/commands";
-import { Toolbox } from "@/features/vand/toolbox/Toolbox";
+import { Toolbox, ToolboxTrigger } from "@/features/vand/toolbox/Toolbox";
 import { TeamPanel } from "@/features/vand/team/TeamPanel";
 import { ExecutionPlan } from "@/features/vand/plan/ExecutionPlan";
 import { ContextPanel } from "@/features/vand/context/ContextPanel";
@@ -641,6 +641,10 @@ export const ChatConversation = memo(function ChatConversation({
     [uiHooks, active?.workspacePath],
   );
   const profile = useVandProfile();
+  const effectiveAllowedEngines = useMemo(
+    () => allowedEngines ?? (profile ? ["codex"] : null),
+    [allowedEngines, profile],
+  );
   const vandPicker = Boolean(profile && active?.engine === "codex" && activeEngine === "codex" && allowedEngines === null);
   const loadingSession = useChatStore((s) => Boolean(key && s.bySession[key]?.loading));
   const deviceModels = useMemo(() => catalogs.codex?.authoritative
@@ -651,7 +655,7 @@ export const ChatConversation = memo(function ChatConversation({
       engines,
       engineInfo,
       activeEngine,
-      allowedEngines,
+      allowedEngines: effectiveAllowedEngines,
       modelsByEngine,
       onPickFiles: handleAddAttachments,
       onPickSkills: handlePickSkills,
@@ -704,18 +708,19 @@ export const ChatConversation = memo(function ChatConversation({
 
       {profile && active?.workspacePath && allowedEngines === null && (
         <TaskReview
+          quietWhenIdle
           key={JSON.stringify([profile.email, active.workspacePath])}
           openPanel={tools.review}
           workspace={active.workspacePath}
           sessionId={active.engine === "codex" ? active.sessionId : null}
         >
-          <TaskCenter workspace={active.workspacePath} sessionId={active.engine === "codex" ? active.sessionId : null} />
-          {vandPicker && !noEnabledEngines && <TeamPanel openPanel={tools.team} key={"team-" + key} profile={profile} workspace={active.workspacePath} sessionId={active.sessionId} />}
+          <TaskCenter quietWhenIdle openPanel={tools.tasks} workspace={active.workspacePath} sessionId={active.engine === "codex" ? active.sessionId : null} />
+          {vandPicker && !noEnabledEngines && <TeamPanel quietWhenIdle openPanel={tools.team} key={"team-" + key} profile={profile} workspace={active.workspacePath} sessionId={active.sessionId} />}
           {vandPicker && <ExecutionPlan workspace={active.workspacePath} sessionId={active.sessionId} />}
-          {vandPicker && <ContextPanel key={key} workspace={active.workspacePath} sessionId={active.sessionId} />}
-          {toolsEnabled && <Toolbox key={JSON.stringify([profile.email, active.workspacePath, key])} workspace={active.workspacePath} profile={profile}
+          {vandPicker && <ContextPanel quietWhenIdle openPanel={tools.context} key={key} workspace={active.workspacePath} sessionId={active.sessionId} />}
+          {toolsEnabled && <Toolbox hideTrigger key={JSON.stringify([profile.email, active.workspacePath, key])} workspace={active.workspacePath} profile={profile}
             sessionId={active.sessionId} supportsImages={supportsImages} openPanel={tools.open}
-            review={tools.review} team={tools.team} />}
+            review={tools.review} team={tools.team} tasks={tools.tasks} context={tools.context} />}
         </TaskReview>
       )}
 
@@ -758,7 +763,12 @@ export const ChatConversation = memo(function ChatConversation({
           {cliMenu}
           <ConversationModePicker disabled={!active || streaming || queue.length > 0 || planReviewGate} onSelect={conversationMode.onSelect} />
         </>}
-        permissionMenu={permissionMenu}
+        permissionMenu={<>
+          {permissionMenu}
+          {toolsEnabled && (
+            <ToolboxTrigger onClick={() => tools.open.current?.("tools")} />
+          )}
+        </>}
         supportsImages={supportsImages}
         onPasteImages={pasteImages}
         onPastePaths={active ? handleDroppedPaths : undefined}

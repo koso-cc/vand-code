@@ -20,6 +20,7 @@ import { Collection } from "./Collection";
 import { Projects } from "./Projects";
 import { Clapperboard, Folders, Library } from "lucide-react";
 import { useChatStore, sessionKey } from "@/features/chat/store";
+import { IS_MAC } from "@/lib/platform";
 import { AudioTools } from "./AudioTools";
 import { link, tile, duplicateSelection, newBoard, toggleFrame, mayConnect, pending, mediaError,
   type Studio, type Asset, type Tile, type TileData, type Board, type Job } from "./studio";
@@ -309,7 +310,7 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
   const groupSelected=board.nodes.some(n=>selectedIds.includes(n.id)&&n.data.kind==="group");
   return <Context.Provider value={{studio,edit:(id,text)=>change(id,{text}),inspect,show,save:download,attach}}>
     <div className="va-shell" onKeyDown={keys}>
-      <div className="va-drag" data-tauri-drag-region/>
+      {IS_MAC && <div className="va-drag" data-tauri-drag-region/>}
       <header className="va-header">
         {action("back",<ArrowLeft/>,close)}
         <strong>V&amp; Canvas</strong>
@@ -320,6 +321,7 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
         {action("newBoard",<CirclePlus/>,makeBoard)}
         {action("rename",<Pencil/>,()=>{fold(false);setPane("params");setFocus(undefined)})}
         {action("removeBoard",<Trash2/>,()=>setRemove(true))}
+        <i className="va-header-sep" aria-hidden="true"/>
         <button className="va-blueprints" title={t("templates")} aria-label={t("templates")} onClick={()=>showTemplates(true)}>
           <LayoutTemplate/><span>{t("templates")}</span>
         </button>
@@ -331,7 +333,7 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
         </button>
         <div className="va-spacer"/>
         <small className="va-saved" role="status">{t(saving?"saving":error?"saveFailed":"saved")}</small>
-        <button className="va-count" onClick={()=>panel("history")}><History/>{waiting||t("history")}</button>
+        <button className="va-count" data-active={waiting>0||undefined} onClick={()=>panel("history")}><History/>{waiting||t("history")}</button>
       </header>
       {recovered&&<div className="va-banner" role="status">{t("recovered")}</div>}
       {error&&<div className="va-banner" role="alert">{t("saveError")}<button disabled={saving} onClick={()=>void studio.retrySave()}>{t("retrySave")}</button></div>}

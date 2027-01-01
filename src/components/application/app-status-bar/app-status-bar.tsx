@@ -150,20 +150,23 @@ export function AppStatusBar() {
           <Activity className="size-3.5 shrink-0 text-foreground-icon-tertiary" aria-hidden />
           <span className="whitespace-nowrap">
             {t("statusbar.performance")}
-            {metrics ? ` ${formatMb(metrics.memoryBytes)} MB` : ""}
           </span>
         </button>
 
         <span className="text-text-disabled">·</span>
 
-        {/* Zoom drives the native webview; browsers zoom natively. */}
+        {/* Zoom drives the native webview; browsers zoom natively. At default
+            100%, tuck the +/- steppers until hover or focus to keep the bar quiet. */}
         {!isWeb && (
-        <span className="flex items-center gap-1">
+        <span className="group/zoom flex items-center gap-0.5">
           <button
             type="button"
             aria-label={t("statusbar.zoomOut")}
             title={t("statusbar.zoomOut")}
-            className={iconButton}
+            className={cx(
+              iconButton,
+              zoomPct === 100 && "hidden group-hover/zoom:flex group-focus-within/zoom:flex",
+            )}
             onClick={() => changeZoom(zoomPct - ZOOM_STEP)}
           >
             <Minus className="size-3.5" aria-hidden />
@@ -172,7 +175,7 @@ export function AppStatusBar() {
             type="button"
             aria-label={t("statusbar.resetZoom")}
             title={t("statusbar.resetZoom")}
-            className="min-w-9 cursor-pointer rounded text-center transition-colors hover:text-text-secondary"
+            className="min-w-8 cursor-pointer rounded px-1 text-center transition-colors hover:text-text-secondary"
             onClick={() => changeZoom(100)}
           >
             {zoomPct}%
@@ -181,7 +184,10 @@ export function AppStatusBar() {
             type="button"
             aria-label={t("statusbar.zoomIn")}
             title={t("statusbar.zoomIn")}
-            className={iconButton}
+            className={cx(
+              iconButton,
+              zoomPct === 100 && "hidden group-hover/zoom:flex group-focus-within/zoom:flex",
+            )}
             onClick={() => changeZoom(zoomPct + ZOOM_STEP)}
           >
             <Plus className="size-3.5" aria-hidden />
@@ -207,18 +213,11 @@ export function AppStatusBar() {
           />
         </button>
 
-        {sync && (
+        {sync && !sync.finished && (
           <>
             <span className="text-text-disabled">·</span>
-            <span
-              className={cx(
-                "whitespace-nowrap",
-                sync.finished ? "text-text-tertiary" : "text-notification-success-foreground",
-              )}
-            >
-              {sync.finished
-                ? t("statusbar.synced")
-                : t("statusbar.syncing", { pct: syncPct, done: sync.done, total: sync.total })}
+            <span className="whitespace-nowrap text-notification-success-foreground">
+              {t("statusbar.syncing", { pct: syncPct, done: sync.done, total: sync.total })}
             </span>
           </>
         )}

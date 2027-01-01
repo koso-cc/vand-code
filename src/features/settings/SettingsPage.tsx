@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -67,9 +67,11 @@ const renderPage = (key: string) => {
   }
   return <Component />;
 };
-/** CLI 管理 pages get the docs/version/update cluster next to the title. */
-const renderHeaderActions = (key: string) => {
+/** CLI 管理 pages get the docs/version/update cluster next to the title
+ *  (omitted for V& Code's managed Codex runtime). */
+const renderEngineHeaderActions = (key: string, vandManaged: boolean) => {
   if (!key.startsWith("cli:")) return null;
+  if (vandManaged && key === "cli:codex") return null;
   const engine = key.slice("cli:".length);
   if (!(ENGINE_IDS as readonly string[]).includes(engine)) return null;
   return <CliHeaderActions engine={engine as EngineId} />;
@@ -304,6 +306,11 @@ export default function SettingsPage() {
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sections, i18n.language]);
+
+  const renderHeaderActions = useCallback(
+    (key: string) => renderEngineHeaderActions(key, Boolean(vandProfile)),
+    [vandProfile],
+  );
 
   return (
     <SettingsShell

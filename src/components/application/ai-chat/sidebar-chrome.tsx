@@ -301,7 +301,7 @@ export function SidebarFooter({ onOpenSettings }: { onOpenSettings?: () => void 
   const { t } = useTranslation();
   const remoteActive = useRemoteControl();
   return (
-    <div className="flex w-full shrink-0 flex-col gap-3 px-3 pb-3">
+    <div className="flex w-full shrink-0 flex-col">
       <div className="relative flex w-full items-center">
         <nav className="flex w-full flex-col gap-1">
           <NavItem icon={Settings} label={t("settings.title")} onClick={onOpenSettings} />

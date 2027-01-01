@@ -27,7 +27,7 @@ const failed: Message = { role: "tool", text: "shell", args: { command: "pnpm te
 const messages = [ask(1, "重复 🐱"), failed, reply(3, "first"), ask(4, "重复 🐱"), reply(5, "last")];
 const fork = vi.fn<typeof initial.forkSession>();
 const send = vi.fn();
-const review = vi.fn(), team = vi.fn();
+const review = vi.fn(), team = vi.fn(), tasks = vi.fn(), context = vi.fn();
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let dispatch: (text: string) => void;
@@ -37,7 +37,8 @@ function Fixture({ enabled }: { enabled: boolean }) {
   dispatch = handles.dispatch;
   open = name => handles.open.current!(name);
   return <Toolbox profile={profile} workspace={workspace} sessionId="chat" supportsImages
-    openPanel={handles.open} review={{ current: review }} team={{ current: team }} />;
+    openPanel={handles.open} review={{ current: review }} team={{ current: team }}
+    tasks={{ current: tasks }} context={{ current: context }} />;
 }
 beforeEach(async () => {
   await i18n.changeLanguage("en");
@@ -78,9 +79,11 @@ it("preserves native and catalog commands, text with arguments and other engines
   expect(team).not.toHaveBeenCalled();
 });
 it("consumes bare commands with images locally and leaves other drafts alone", async () => {
-  await act(async () => { dispatch("/team"); dispatch("/review"); dispatch("/test"); });
+  await act(async () => { dispatch("/team"); dispatch("/review"); dispatch("/tasks"); dispatch("/context"); dispatch("/test"); });
   expect(team).toHaveBeenCalledTimes(1);
   expect(review).toHaveBeenCalledTimes(1);
+  expect(tasks).toHaveBeenCalledTimes(1);
+  expect(context).toHaveBeenCalledTimes(1);
   expect(useChatStore.getState().drafts[key] ?? "").toBe("");
   await act(async () => button("Add to draft").click());
   expect(useChatStore.getState().composerAttachments[key]?.images).toEqual(["image.png"]);

@@ -237,7 +237,7 @@ export function VandAccount() {
   const session = useContext(Account);
   if (!session) return null;
   if (isWeb) {
-    return <div className="px-3 pb-1 text-caption-1-regular text-text-tertiary" title={t("webReadOnlyBadge")}>
+    return <div className="rounded-2lg px-2 py-1.5 text-caption-1-regular text-text-tertiary" title={t("webReadOnlyBadge")}>
       <div className="truncate font-medium text-text-secondary">{session.profile.email}</div>
       <div className="truncate">{session.profile.group_name}</div>
     </div>;
