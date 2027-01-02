@@ -1,14 +1,14 @@
 {
-  "version": "1.6.0",
+  "version": "1.6.1",
   "published": true,
   "signed": false,
-  "size": 206215085,
-  "sha256": "72ab5a6bf1c9ebffa316487ccd4e61d844ec5996f907144ee15429162a28685f",
+  "size": 206217209,
+  "sha256": "cec8e70edbf28b0af1081b33d59779b6487c00c480894822fa4cb5c56dbfc2fc",
   "notes": [
-    "请从 https://github.com/koso-cc/vand-code/releases/tag/v1.6.0 下载。若官网下载页仍显示旧版，可点页面上的 GitHub，进入 Releases 选择 v1.6.0。",
-    "Windows 安装包与便携包未签名。Mac 仅有临时签名，无 Developer ID 签名、未经 Apple 公证。安装前请核对 SHA-256。",
-    "在本地项目会话输入 /live，打开可信的静态 HTML。点击「选取页面元素」，再点选标题、按钮或图片，查看元素文字、选择器、尺寸和位置。按 Esc 可取消。",
-    "写下修改要求，点「加入草稿」后可继续编辑。只有手动发送才会交给模型，点选本身不截图、不计费。",
-    "元素点选支持不超过 8 MiB 的 UTF-8 静态 HTML。选取期间暂停自动刷新。不支持点选时仍可用「标记位置」。"
+    "请从 https://github.com/koso-cc/vand-code/releases/tag/v1.6.1 下载。若官网仍显示旧版，请在 GitHub 的 Releases 中选择 v1.6.1。",
+    "Windows 安装包和便携包未签名。macOS 应用仅有临时签名，无 Developer ID 签名，未经 Apple 公证。安装前请核对 SHA-256。",
+    "修复新建会话时出现的 thread/start.dynamicTools requires experimentalApi capability 错误。升级并重启后，可直接新建会话并使用执行清单。",
+    "新建图片、视频节点会自动匹配已授权的兼容分组，优先使用可用的「多媒体-特价」。无媒体权限时，可只读浏览模型目录或在账户中心调整分组。",
+    "工具箱移至输入框底栏。输入 /tasks 打开任务中心，输入 /context 管理上下文。"
   ]
 }
