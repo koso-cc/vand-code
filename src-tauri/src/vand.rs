@@ -139,8 +139,22 @@ impl Drop for AbortTask {
     }
 }
 
+const VAND_USER_AGENT: &str = concat!("VandCode/", env!("CARGO_PKG_VERSION"));
+
 fn http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
+        .user_agent(VAND_USER_AGENT)
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(REQUEST_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "VandNetworkError: could not initialize the gateway client".to_string())
+}
+
+fn direct_http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent(VAND_USER_AGENT)
+        .no_proxy()
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(REQUEST_TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
@@ -706,11 +720,19 @@ pub(crate) async fn vand_models() -> Result<Value, String> {
     models_for_engine().await
 }
 
-#[tauri::command]
-pub(crate) async fn vand_plaza() -> Result<Value, String> {
+fn parse_plaza_body(bytes: &[u8]) -> Result<Value, String> {
+    let mut body: Value = serde_json::from_slice(bytes)
+        .map_err(|_| "VandProtocolError: 模型广场数据错误".to_string())?;
+    if !body["data"]["groups"].is_array() {
+        return Err("VandProtocolError: 模型广场数据不完整".into());
+    }
+    Ok(body["data"].take())
+}
+
+async fn fetch_plaza_with(client: &reqwest::Client) -> Result<Value, String> {
     // Public pricing uses no device credential. Never follow redirects or
     // attach a gateway key to a request to the website.
-    let response = http_client()?
+    let response = client
         .get("https://vand.app/api/v1/model-plaza")
         .send()
         .await
@@ -718,12 +740,23 @@ pub(crate) async fn vand_plaza() -> Result<Value, String> {
     if !response.status().is_success() {
         return Err(http_status_error(response.status()));
     }
-    let mut body: Value = serde_json::from_slice(&read_body(response).await?)
-        .map_err(|_| "VandProtocolError: 模型广场数据错误".to_string())?;
-    if !body["data"]["groups"].is_array() {
-        return Err("VandProtocolError: 模型广场数据不完整".into());
+    parse_plaza_body(&read_body(response).await?)
+}
+
+#[tauri::command]
+pub(crate) async fn vand_plaza() -> Result<Value, String> {
+    match fetch_plaza_with(&http_client()?).await {
+        Ok(plaza) => Ok(plaza),
+        Err(err)
+            if err.starts_with("VandNetworkError:")
+                && !crate::settings::read_settings()
+                    .map(|settings| settings.system_proxy_enabled)
+                    .unwrap_or(false) =>
+        {
+            fetch_plaza_with(&direct_http_client()?).await
+        }
+        Err(err) => Err(err),
     }
-    Ok(body["data"].take())
 }
 
 #[tauri::command]
@@ -1179,5 +1212,20 @@ mod tests {
             .unwrap();
         assert_eq!(replay.status(), StatusCode::GONE);
         server.abort();
+    }
+
+    #[test]
+    fn plaza_clients_and_body_validation() {
+        assert!(http_client().is_ok());
+        assert!(direct_http_client().is_ok());
+        let parsed = parse_plaza_body(br#"{"code":0,"data":{"groups":[{"id":15}]}}"#).unwrap();
+        assert!(parsed["groups"].is_array());
+        assert_eq!(parsed["groups"][0]["id"], 15);
+        assert!(parse_plaza_body(br#"{"code":0,"data":{}}"#)
+            .unwrap_err()
+            .starts_with("VandProtocolError:"));
+        assert!(parse_plaza_body(b"not-json")
+            .unwrap_err()
+            .starts_with("VandProtocolError:"));
     }
 }

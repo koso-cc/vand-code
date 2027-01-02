@@ -74,6 +74,14 @@ export function Director({ active, brief, onBriefChange, profile, language, onAp
     return () => { current = false; };
   }, [active, profile, refresh, canAuthorize]);
 
+  useEffect(() => {
+    if (catalog.status !== "loaded" || !catalog.offers.length) return;
+    const nextGroup = catalog.offers.some(item => item.group === group) ? group : catalog.offers[0].group;
+    if (nextGroup !== group) setGroup(nextGroup);
+    const inGroup = catalog.offers.filter(item => item.group === nextGroup);
+    if (!inGroup.some(item => item.model === model)) setModel(inGroup[0]?.model ?? "");
+  }, [catalog]);
+
   const offers = canAuthorize && catalog.status === "loaded" ? catalog.offers : [];
   const groups = [...new Map(offers.map(offer => [offer.group, offer.groupName]))];
   const models = offers.filter(offer => offer.group === group);

@@ -27,6 +27,27 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.6.1",
+    date: "2027-01-02",
+    content: {
+      zh: `**V& Code v1.6.1 · 修复新建会话，改进画布选模**
+- 修复普通新会话因缺少 experimentalApi 声明而无法启动的问题，保留执行清单。
+- 新图片、视频节点自动匹配已授权的兼容分组。没有媒体权限时，可只读浏览模型目录或前往账户中心调整分组。
+- 工具箱移至输入框底栏。用 /context 打开上下文管理，用 /tasks 打开任务中心。
+- Windows 安装包和便携包未签名。macOS 仅有临时签名，未经 Apple 公证。安装前请核对 SHA-256。`,
+      en: `**V& Code v1.6.1 · New chat fix and Canvas model selection**
+- New chats now declare the experimentalApi capability required by the progress checklist.
+- New image and video nodes select a compatible authorized group. Without media access, browse the read-only catalog or adjust groups in Account Center.
+- The toolbox is now in the composer toolbar. Use /context to manage context and /tasks to open the task center.
+- Windows packages are unsigned. The macOS app has an ad hoc signature only and is not notarized by Apple. Verify SHA-256 before installing.`,
+      ko: `**V& Code v1.6.1 · 새 대화 오류 수정 및 캔버스 모델 선택 개선**
+- 실행 목록에 필요한 experimentalApi 기능을 선언하여 새 대화가 시작되지 않던 문제를 해결했습니다.
+- 새 이미지 및 동영상 노드는 권한이 있는 호환 그룹을 선택합니다. 미디어 권한이 없으면 모델 목록을 읽기 전용으로 보거나 계정 센터에서 그룹을 변경할 수 있습니다.
+- 도구 상자를 입력창 하단으로 옮겼습니다. /context로 컨텍스트 관리를, /tasks로 작업 센터를 열 수 있습니다.
+- Windows 패키지는 서명되지 않았습니다. macOS 앱은 임시 서명만 있으며 Apple 공증을 받지 않았습니다. 설치 전에 SHA-256을 확인하세요.`,
+    },
+  },
+  {
     version: "1.6.0",
     date: "2026-12-27",
     content: {

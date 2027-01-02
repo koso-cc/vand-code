@@ -1,5 +1,4 @@
 .va-root .va-modal:has(.vt-editor){width:min(1060px,96vw);max-height:94dvh}
-.va-root .vt-open{background:var(--va-soft);color:var(--va-link)}
 .vt-editor,.vt-editor fieldset,.vt-settings{display:grid;align-content:start;gap:13px;min-width:0}
 .vt-editor fieldset{padding:0;margin:0;border:0}
 .vt-bar,.vt-track>span,.vt-ruler{display:flex;align-items:center;gap:6px;min-width:0}

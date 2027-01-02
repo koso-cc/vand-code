@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import Layers from "lucide-react/dist/esm/icons/layers";
 import X from "lucide-react/dist/esm/icons/x";
@@ -36,23 +36,49 @@ function actionBlock(state: ChatStore, scope: Scope, key: string) {
   return null;
 }
 
-export const ContextPanel = memo(function ContextPanel({ workspace, sessionId }: Scope) {
+export const ContextPanel = memo(function ContextPanel({
+  workspace,
+  sessionId,
+  openPanel,
+  quietWhenIdle = false,
+}: Scope & { openPanel?: React.RefObject<(() => void) | null>; quietWhenIdle?: boolean }) {
   const tab = useScopedSession();
   const key = tab?.engine === "codex" && tab.workspacePath === workspace && tab.sessionId === sessionId
     ? sessionKey(tab.engine, sessionId, workspace) : "";
-  return <ContextEntry key={JSON.stringify([workspace, sessionId, key])} scope={{ workspace, sessionId }} chatKey={key} />;
+  return (
+    <ContextEntry
+      key={JSON.stringify([workspace, sessionId, key])}
+      scope={{ workspace, sessionId }}
+      chatKey={key}
+      openPanel={openPanel}
+      quietWhenIdle={quietWhenIdle}
+    />
+  );
 });
 
-function ContextEntry({ scope, chatKey }: { scope: Scope; chatKey: string }) {
+function ContextEntry({
+  scope,
+  chatKey,
+  openPanel,
+  quietWhenIdle = false,
+}: {
+  scope: Scope;
+  chatKey: string;
+  openPanel?: React.RefObject<(() => void) | null>;
+  quietWhenIdle?: boolean;
+}) {
   const { t } = useTranslation("vandContext");
   const [open, setOpen] = useState(false);
+  useImperativeHandle(openPanel, () => () => setOpen(true), []);
 
   return (
     <>
-      <Button variant="ghost" size="xs" leadingIcon={Layers}
-        aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-        {t("title")}
-      </Button>
+      {!quietWhenIdle && (
+        <Button variant="ghost" size="xs" leadingIcon={Layers}
+          aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+          {t("title")}
+        </Button>
+      )}
       {open && <ContextDialog scope={scope} chatKey={chatKey} onClose={() => setOpen(false)} />}
     </>
   );

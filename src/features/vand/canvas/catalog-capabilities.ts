@@ -36,9 +36,14 @@ export function mediaCapabilities(id: string): Capabilities | undefined {
     return image(name === "gpt-image-2.6" ? 9 : 16, ["1024x1024", "2048x2048"]);
   }
   switch (name) {
+    case "gemini-3-pro-image":
     case "gemini-3-pro-image-preview":
+    case "gemini-3.1-flash-image":
     case "gemini-3.1-flash-image-preview":
+    case "gemini-3.1-flash-lite-image":
       return image(9, ["1K", "2K", "4K"]);
+    case "gemini-2.5-flash-image":
+      return image(9);
     case "gemini-nano-banana-2.1":
       return image(14);
     case "gemini-nano-banana-3":
@@ -136,14 +141,30 @@ export function mediaCapabilities(id: string): Capabilities | undefined {
     case "sd8-seedance-2.5-s":
     case "sd23-seedance-2.5-s":
       return video(["480p", "720p", "1080p", "4K"], 4, 30, 0);
+    case "seedance-2.5-flash":
+      return { ...video(["480p", "720p"], 4, 30, 0), aspectRatios: ["16:9", "9:16", "1:1"] };
     case "seedance-2.5-flash-s":
       return { ...video(["720p"], 4, 30, 0), aspectRatios: ["16:9", "9:16", "1:1"] };
+    case "seedance-2.6":
     case "seedance-2.6-s":
-    case "seedance-2.6-flash-s":
       return {
-        ...video(["720p"], 4, 30, 0),
+        ...video(["720p", "1080p", "4K"], 4, 30, 0),
         aspectRatios: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
       };
+    case "seedance-2.6-flash":
+      return {
+        ...video(["720p", "1080p"], 4, 15, 0),
+        aspectRatios: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+      };
+    case "seedance-2.6-flash-s":
+      return {
+        ...video(["720p", "1080p"], 4, 30, 0),
+        aspectRatios: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+      };
+    case "wan-3.0":
+      return video(["480p", "720p", "1080p"], 4, 15, 0);
+    case "wan-3.0-prime":
+      return video(["720p", "1080p"], 4, 15, 0);
     default:
       return undefined;
   }

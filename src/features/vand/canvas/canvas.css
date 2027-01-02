@@ -16,7 +16,8 @@
   display:flex;align-items:center;gap:7px
 }
 .va-root header{justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--va-line);flex:none}
-.va-root .va-header{padding:4px 16px 11px;justify-content:flex-start}
+.va-root .va-header{padding:8px 16px;justify-content:flex-start}
+.va-root .va-header-sep{width:1px;height:18px;background:var(--va-line);margin-inline:4px;flex:none}
 .va-root .va-header strong{font-size:15px;font-weight:650;letter-spacing:-.025em;padding-right:10px}
 .va-root .va-header select{width:clamp(108px,20vw,260px)}
 .va-root small,.va-root p{font-size:12px;color:var(--va-sub);line-height:1.6;overflow-wrap:anywhere}
@@ -35,7 +36,12 @@
 .va-root .va-primary{color:var(--va-paper);background:var(--va-ink);padding:10px 14px;font-weight:550}
 .va-root .va-primary:enabled:hover{background:var(--va-link);color:var(--va-paper)}
 .va-root .va-error,.va-root .va-banner{color:var(--va-error)}
-.va-root .va-banner{padding:5px 20px;background:var(--va-field);justify-content:space-between}
+.va-root .va-banner{padding:6px 16px;background:var(--va-field);border-bottom:1px solid var(--va-line);justify-content:space-between;flex-wrap:wrap;gap:10px}
+.va-root .va-banner>span{flex:1;min-width:220px;font-size:12px;line-height:1.5}
+.va-root .va-banner button{font-size:12px;min-height:28px;padding:4px 10px;border:1px solid var(--va-line);background:var(--va-paper);color:var(--va-ink)}
+.va-root .va-banner button:enabled:hover{background:var(--va-soft);color:var(--va-link);border-color:var(--va-link)}
+.va-root .va-banner button.va-banner-primary{background:var(--va-ink);color:var(--va-paper);border-color:var(--va-ink);font-weight:550}
+.va-root .va-banner button.va-banner-primary:enabled:hover{background:var(--va-link);border-color:var(--va-link);color:var(--va-paper)}
 .va-spacer{flex:1}
 .va-content{display:flex;min-height:0;flex:1;position:relative}
 .va-viewport{flex:1;position:relative;min-width:0;background:var(--va-world)}
@@ -65,6 +71,10 @@
 .va-root .va-line{justify-content:space-between}
 .va-root .va-source{color:var(--va-sub);background:var(--va-field);padding:4px 6px 4px 10px;border-radius:8px;font-size:12px}
 .va-root .va-source span{flex:1;min-width:0;overflow:hidden;max-height:4.7em}
+.va-root .va-status-card{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:10px;background:var(--va-field);border:1px solid var(--va-line);font-size:12px;color:var(--va-ink)}
+.va-root .va-status-card .va-actions{justify-content:flex-start}
+.va-root .va-status-card button:not(.va-primary){font-size:12px;min-height:28px;padding:4px 10px;border:1px solid var(--va-line);background:var(--va-paper)}
+.va-root .va-status-card button.va-primary{font-size:12px;min-height:28px;padding:5px 10px}
 .va-root .va-cost{font-size:12px;color:var(--va-link);background:var(--va-soft);border-radius:8px;padding:10px}
 .va-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:10px}
 .va-root .va-categories{gap:2px;flex-wrap:wrap}
@@ -99,7 +109,9 @@
 .va-root .va-engine{display:grid;grid-template-columns:1fr 1fr;gap:2px;background:var(--va-field);padding:3px;border-radius:10px}
 .va-root .va-engine button{padding:5px;font-size:12px}
 .va-root .va-engine button[aria-pressed=true]{background:var(--va-paper);box-shadow:var(--va-shadow)}
-.va-root .va-blueprints{font-weight:550;color:var(--va-link);background:var(--va-soft)}
+.va-root .va-blueprints{font-weight:500;color:var(--va-ink);background:var(--va-field)}
+.va-root .va-blueprints:enabled:hover{color:var(--va-link);background:var(--va-soft)}
+.va-root .va-count[data-active]{color:var(--va-link);background:var(--va-soft);font-weight:550}
 .va-root .va-audio .va-node-head svg,.va-root .va-music .va-node-head svg{color:var(--va-link)}
 .va-root input[type=range]{accent-color:var(--va-link);padding:0}
 @media(max-width:680px){.va-root .va-blueprints span{display:none}}

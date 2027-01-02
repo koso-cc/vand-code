@@ -60,8 +60,11 @@ export function Generate({node,board,groups,assets,jobs,change,disconnect,bookma
   const submitting=useRef(false);
   const locked=useStore(studio.state,s=>s.error);
   const d:TileData&VideoRequestFields=node.data;
-  const group=groups.find(g=>g.id===(d.group??groupId));
   const isImage=d.kind==="image";
+  const hasKind=(candidate:MediaGroup)=>candidate.models.some(m=>m.kind===d.kind&&(m.canGenerate!==false||m.videoWorkflow==="extend"));
+  const group=d.group!==undefined
+    ?groups.find(g=>g.id===d.group)
+    :(groups.find(g=>g.id===groupId&&hasKind(g))??groups.find(hasKind)??groups.find(g=>g.id===groupId)??groups[0]);
   const models=group?.models.filter(m=>m.kind===d.kind&&(m.canGenerate!==false||m.videoWorkflow==="extend"))??[];
   const {prompt,references,missing}=inputs(board,node,jobs);
   const matches=(m:MediaModel)=>m.canGenerate!==false&&m.minRefs<=references.length&&m.maxRefs>=references.length;

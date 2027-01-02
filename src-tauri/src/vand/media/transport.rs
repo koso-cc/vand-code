@@ -9,6 +9,7 @@ const MAX_JSON_BYTES: usize = 256 * 1024;
 
 pub(super) fn client_builder() -> ClientBuilder {
     Client::builder()
+        .user_agent(concat!("VandCode/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(90))
         .redirect(reqwest::redirect::Policy::none())

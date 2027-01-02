@@ -10,7 +10,8 @@ import "@xyflow/react/dist/style.css";
 import { ArrowLeft, CirclePlus, Trash2, FolderOpen, Upload, History, Undo2, Redo2, Scan,
   Plus, Minus, Copy, Layers, RefreshCw, Bookmark, Boxes, SlidersHorizontal, Pencil, X, LayoutTemplate, Grid2X2 } from "lucide-react";
 import type { Profile } from "../billing";
-import { type MediaGroup, mediaGroups } from "./catalog";
+import { modelAuthorization } from "../modelPicker";
+import { type MediaGroup, mediaGroups, publicMediaGroups } from "./catalog";
 import { CreativeNode, Context, icons, Preview } from "./Nodes";
 import { Generate, Modal, RequestSummary } from "./Generate";
 import { Blueprints } from "./Blueprints.tsx";
@@ -20,6 +21,7 @@ import { Collection } from "./Collection";
 import { Projects } from "./Projects";
 import { Clapperboard, Folders, Library } from "lucide-react";
 import { useChatStore, sessionKey } from "@/features/chat/store";
+import { IS_MAC } from "@/lib/platform";
 import { AudioTools } from "./AudioTools";
 import { link, tile, duplicateSelection, newBoard, toggleFrame, mayConnect, pending, mediaError,
   type Studio, type Asset, type Tile, type TileData, type Board, type Job } from "./studio";
@@ -29,6 +31,7 @@ import "./canvas.css";
 
 const nodeTypes={creative:CreativeNode};
 const panes={params:SlidersHorizontal,library:FolderOpen,history:History,prompts:Bookmark,models:Boxes};
+const openAccountReauth=()=>{window.dispatchEvent(new CustomEvent("vand:open-account-center",{detail:{reauthorize:true}}))};
 type Props={studio:Studio;profile:Profile;close:()=>void};
 type Pane=keyof typeof panes;
 export default function Canvas(props:Props){
@@ -39,6 +42,7 @@ export default function Canvas(props:Props){
   useEffect(()=>{const el=modal.current!;el.showModal();setReady(true);return ()=>el.close()},[]);
   const {studio,profile}=props;
   const [groups,setGroups]=useState<MediaGroup[]>();
+  const [previewGroups,setPreviewGroups]=useState<MediaGroup[]>([]);
   const [failure,setFailure]=useState(false);
   const [refresh,setRefresh]=useState(0);
   const [groupId,setGroup]=useState(15);
@@ -49,8 +53,19 @@ export default function Canvas(props:Props){
     let active=true;
     setFailure(false);
     setGroups(undefined);
-    void invoke("vand_plaza").then(data=>{if(active)setGroups(mediaGroups(data,profile))})
-      .catch(()=>{if(active)setFailure(true)});
+    void invoke("vand_plaza").then(data=>{
+      if(!active)return;
+      const authorized=mediaGroups(data,profile);
+      const preview=publicMediaGroups(data);
+      setGroups(authorized);
+      setPreviewGroups(preview);
+      setGroup(current=>{
+        if(authorized.some(g=>g.id===current))return current;
+        if(authorized.length)return (authorized.find(g=>g.models.some(m=>m.canGenerate!==false))??authorized[0]).id;
+        if(preview.some(g=>g.id===current))return current;
+        return preview[0]?.id??15;
+      });
+    }).catch(()=>{if(active)setFailure(true)});
     return ()=>{active=false};
   },[loaded,profile,refresh]);
   const lib=useStore(studio.state,s=>s.lib);
@@ -64,14 +79,14 @@ export default function Canvas(props:Props){
       </div>
     </div>:
     <ReactFlowProvider key={board.id}>
-      <Editor {...props} board={board} groups={groups??[]} groupId={groupId} setGroup={setGroup}
+      <Editor {...props} board={board} groups={groups??[]} previewGroups={previewGroups} groupId={groupId} setGroup={setGroup}
         reload={()=>setRefresh(n=>n+1)} status={failure?"catalogError":!groups?"loading":!groups.length?"noModels":""}/>
     </ReactFlowProvider>}
   </dialog>;
 }
-type EditorProps=Props&{board:Board;groups:MediaGroup[];groupId:number;setGroup:(id:number)=>void;reload:()=>void;status:string};
-function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,status}:EditorProps){
-  const {t}=useTranslation("vandCanvas");
+type EditorProps=Props&{board:Board;groups:MediaGroup[];previewGroups:MediaGroup[];groupId:number;setGroup:(id:number)=>void;reload:()=>void;status:string};
+function Editor({profile,studio,board,groups,previewGroups,groupId,setGroup,close,reload,status}:EditorProps){
+  const {t,i18n}=useTranslation("vandCanvas");
   const {t:movie}=useTranslation("vandTimeline");
   const {lib,error,saving,recovered,offline}=useStore(studio.state);
   const {jobs,imported}=lib;
@@ -112,7 +127,14 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
   const undo=useRef<Board[]>([]),redo=useRef<Board[]>([]),clip=useRef<{board:Board;ids:string[]}>(),
     drag=useRef<Board>(),lastEdit=useRef({key:"",time:0});
   const assets=useMemo(()=>[...new Map([...imported,...jobs.flatMap(j=>j.tracks?.length?j.tracks:j.asset?[j.asset]:[])].map(a=>[a.id,a])).values()],[jobs,imported]);
-  const group=groups.find(g=>g.id===groupId);
+  const catalogGroups=groups.length?groups:previewGroups;
+  const catalogGroup=catalogGroups.find(g=>g.id===groupId)??catalogGroups[0];
+  const previewOnly=!groups.length&&previewGroups.length>0;
+  useEffect(()=>{
+    if(!catalogGroup||catalogGroup.models.some(m=>m.kind===category))return;
+    const firstKind=(["image","video","audio","music"] as const).find(k=>catalogGroup.models.some(m=>m.kind===k));
+    if(firstKind)setCategory(firstKind);
+  },[catalogGroup?.id]);
   const current=()=>studio.lib().boards.find(b=>b.id===board.id)!;
   function save(b:Board){
     const v=studio.lib();
@@ -304,12 +326,34 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
   const panel=(key:Pane)=>{fold(key===pane&&!folded);setPane(key)};
   const action=(name:string,icon:ReactNode,fn:()=>void,disabled=false)=><button aria-label={t(name)} title={t(name)} onClick={fn} disabled={disabled}>{icon}</button>;
   const waiting=jobs.filter(pending).length;
-  const showStatus=status&&<div className="va-source"><span>{t(status)}</span>
-    {action("refresh",<RefreshCw size={14}/>,reload,status==="loading")}</div>;
+  const listSep=i18n.language.startsWith("zh")?"、":", ";
+  const authorization=modelAuthorization(profile);
+  const currentGroupNames=authorization.groups.length
+    ?authorization.groups.map(g=>g.name)
+    :profile.group_name?.trim()?[profile.group_name.trim()]:[];
+  const statusText=status==="noModels"
+    ?(authorization.requiresReauth
+      ?t("reauthForModels")
+      :currentGroupNames.length&&previewGroups.length
+        ?t("noMediaGroupAuthorized",{
+          current:currentGroupNames.join(listSep),
+          available:previewGroups.slice(0,3).map(g=>g.name).join(listSep),
+        })
+        :t("noModels"))
+    :status?t(status):"";
+  const showStatus=status&&(status==="loading"
+    ?<div className="va-source"><span>{statusText}</span>{action("refresh",<RefreshCw size={14}/>,reload,true)}</div>
+    :<div className="va-status-card">
+      <span>{statusText}</span>
+      <div className="va-actions">
+        {status==="noModels"&&<button type="button" className="va-primary" onClick={openAccountReauth}>{t("manageGroups")}</button>}
+        <button type="button" onClick={reload}><RefreshCw size={14}/>{t("refresh")}</button>
+      </div>
+    </div>);
   const groupSelected=board.nodes.some(n=>selectedIds.includes(n.id)&&n.data.kind==="group");
   return <Context.Provider value={{studio,edit:(id,text)=>change(id,{text}),inspect,show,save:download,attach}}>
     <div className="va-shell" onKeyDown={keys}>
-      <div className="va-drag" data-tauri-drag-region/>
+      {IS_MAC && <div className="va-drag" data-tauri-drag-region/>}
       <header className="va-header">
         {action("back",<ArrowLeft/>,close)}
         <strong>V&amp; Canvas</strong>
@@ -320,6 +364,7 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
         {action("newBoard",<CirclePlus/>,makeBoard)}
         {action("rename",<Pencil/>,()=>{fold(false);setPane("params");setFocus(undefined)})}
         {action("removeBoard",<Trash2/>,()=>setRemove(true))}
+        <i className="va-header-sep" aria-hidden="true"/>
         <button className="va-blueprints" title={t("templates")} aria-label={t("templates")} onClick={()=>showTemplates(true)}>
           <LayoutTemplate/><span>{t("templates")}</span>
         </button>
@@ -331,11 +376,20 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
         </button>
         <div className="va-spacer"/>
         <small className="va-saved" role="status">{t(saving?"saving":error?"saveFailed":"saved")}</small>
-        <button className="va-count" onClick={()=>panel("history")}><History/>{waiting||t("history")}</button>
+        <button className="va-count" data-active={waiting>0||undefined} onClick={()=>panel("history")}><History/>{waiting||t("history")}</button>
       </header>
       {recovered&&<div className="va-banner" role="status">{t("recovered")}</div>}
       {error&&<div className="va-banner" role="alert">{t("saveError")}<button disabled={saving} onClick={()=>void studio.retrySave()}>{t("retrySave")}</button></div>}
       {warning&&<div className="va-banner" role="alert">{t(warning)}{action("close",<X/>,()=>warn(""))}</div>}
+      {(status==="catalogError"||status==="noModels")&&<div className="va-banner" role={status==="catalogError"?"alert":"status"}>
+        <span>{statusText}</span>
+        <div className="va-actions">
+          {status==="noModels"&&<button type="button" className="va-banner-primary" onClick={openAccountReauth}>{t("manageGroups")}</button>}
+          {status==="noModels"&&previewGroups.length>0&&(folded||pane!=="models")&&
+            <button type="button" onClick={()=>{fold(false);setPane("models")}}>{t("browseCatalog")}</button>}
+          <button type="button" onClick={reload}><RefreshCw size={14}/>{t("refresh")}</button>
+        </div>
+      </div>}
       <div className="va-content">
         <div ref={viewport} className="va-viewport">
           <ReactFlow<Tile,Edge> nodes={board.nodes} edges={board.edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
@@ -421,17 +475,19 @@ function Editor({profile,studio,board,groups,groupId,setGroup,close,reload,statu
             </>}
             {pane==="models"&&<>
               {showStatus}
-              <label>{t("billing")}<select value={group?.id??""} onChange={e=>setGroup(+e.target.value)}>
+              {previewOnly&&<p>{t("previewCatalogHint")}</p>}
+              <label>{t("billing")}<select value={catalogGroup?.id??""} onChange={e=>setGroup(+e.target.value)}>
                 <option value="" disabled>{t("chooseGroup")}</option>
-                {groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}
+                {catalogGroups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}
               </select></label>
-              {!group&&groups.length>0&&<p>{t("noDefault")}</p>}
+              {!catalogGroup&&catalogGroups.length>0&&<p>{t("noDefault")}</p>}
               <div className="va-categories">{["image","video","audio","music"].map(k=>
                 <button key={k} aria-pressed={k===category} onClick={()=>setCategory(k)}>{t(k)}</button>)}</div>
-              {group&&!group.models.some(m=>m.kind===category)&&<small>{t("empty")}</small>}
-              {group?.models.filter(m=>m.kind===category).map(m=><div className="va-row" key={m.id}><b>{m.id}</b>
+              {catalogGroup&&!catalogGroup.models.some(m=>m.kind===category)&&<small>{t("empty")}</small>}
+              {catalogGroup?.models.filter(m=>m.kind===category).map(m=><div className="va-row" key={m.id}><b>{m.id}</b>
                 {m.canGenerate===true?
-                  <button onClick={()=>add(m.kind,{model:m.id,group:group.id})}>{t("add")}</button>:<small>{t("catalogOnly")}</small>}</div>)}
+                  <button onClick={()=>add(m.kind,{model:m.id,group:catalogGroup.id})}>{t("add")}</button>:
+                  <small>{t(previewOnly?"unauthorizedGroup":"catalogOnly")}</small>}</div>)}
               <button onClick={reload}><RefreshCw/>{t("refresh")}</button>
             </>}
           </div>

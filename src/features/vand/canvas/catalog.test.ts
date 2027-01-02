@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Profile } from "../billing";
-import { estimate, mediaGroups, type MediaModel } from "./catalog";
+import { estimate, mediaGroups, publicMediaGroups, type MediaModel } from "./catalog";
 
 const profile: Profile = {
   email: "canvas@example.test", group_id: 35, group_name: "多分组（2）",
@@ -256,5 +256,58 @@ describe("Canvas cost estimates", () => {
   it("does not quote a conflicting size and resolution tier", () => {
     const item: MediaModel = { ...offer(), resolutions: ["2K"] };
     noMoney(estimate(item, { size: "1K", resolution: "2K", ...noReferences }, "zh"));
+  });
+});
+
+describe("Live 2027 media capabilities and public catalog preview", () => {
+  it("supports GA Gemini image models and OpenAI-mode Seedance/Wan video models", () => {
+    const geminiProfile: Profile = {
+      ...profile, group_id: 63, group_ids: [63, 60], group_names: ["Gemini-VT生图", "Seedance-生视频"],
+    };
+    const plaza = {
+      groups: [
+        group(63, [
+          model("gemini-3.1-flash-image", { billing_mode: "token" }, { platform: "gemini" }),
+          model("gemini-3.1-flash-lite-image", { billing_mode: "token" }, { platform: "gemini" }),
+          model("gemini-3-pro-image", { billing_mode: "token" }, { platform: "gemini" }),
+          model("gemini-2.5-flash-image", { billing_mode: "token" }, { platform: "gemini" }),
+        ]),
+        group(60, [
+          model("seedance-2.6", { billing_mode: "video", intervals: [{ tier_label: "720p", per_request_price: 0.49 }, { tier_label: "1080p", per_request_price: 2.06 }, { tier_label: "4k", per_request_price: 2.94 }] }),
+          model("seedance-2.6-flash", { billing_mode: "video", intervals: [{ tier_label: "720p", per_request_price: 0.23 }, { tier_label: "1080p", per_request_price: 0.59 }] }),
+          model("seedance-2.5-flash", { billing_mode: "video", intervals: [{ tier_label: "480p", per_request_price: 0.28 }, { tier_label: "720p", per_request_price: 0.46 }] }),
+          model("wan-3.0", { billing_mode: "video", intervals: [{ tier_label: "720p", per_request_price: 0.31 }] }),
+          model("wan-3.0-prime", { billing_mode: "video", intervals: [{ tier_label: "1080p", per_request_price: 1.45 }] }),
+        ]),
+      ],
+    };
+    const result = mediaGroups(plaza, geminiProfile);
+    expect(result.map((item) => item.id)).toEqual([63, 60]);
+    expect(result[0].models.every((item) => item.kind === "image" && item.canGenerate === true)).toBe(true);
+    expect(result[1].models.every((item) => item.kind === "video" && item.canGenerate === true)).toBe(true);
+    expect(estimate(result[1].models[0], { resolution: "720p", duration: 10, ...noReferences }, "zh")).toContain("CNY 4.90");
+    expect(estimate(result[1].models[3], { resolution: "720p", duration: 5, ...noReferences }, "en")).toContain("CNY 1.55");
+  });
+
+  it("keeps dedicated seedance_pricing groups display-only even for newly added Seedance/Wan models", () => {
+    const item = offer({ billing_mode: "video" }, { seedance_pricing: {
+      currency: "CNY", second_tiers: [{ model_id: "seedance-2.6", resolution: "720p", sale_price_cny_per_second: 0.49 }],
+    } }, "seedance-2.6");
+    expect(item.canGenerate).toBe(false);
+    expect(item.resolutions).toEqual(["720p"]);
+  });
+
+  it("builds read-only public catalog previews with group 15 first and rejects malformed input", () => {
+    const preview = publicMediaGroups({
+      groups: [
+        group(63, [model("gemini-3.1-flash-image", { billing_mode: "token" }, { platform: "gemini" })]),
+        group(15, [model("gpt-image-2-1k"), model("sd14-seedance-2.0-fast", { billing_mode: "per_request" }, { video_workflows: ["first_last_frame"] })]),
+        group(35, [model("qwen4-max", { billing_mode: "token" })]),
+      ],
+    });
+    expect(preview.map((item) => item.id)).toEqual([15, 63]);
+    expect(preview.flatMap((item) => item.models).every((item) => item.canGenerate === false && item.videoWorkflow === undefined)).toBe(true);
+    expect(publicMediaGroups(null)).toEqual([]);
+    expect(publicMediaGroups({ groups: "bad" })).toEqual([]);
   });
 });

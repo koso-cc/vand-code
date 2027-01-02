@@ -110,9 +110,7 @@ function seedanceResolutions(raw: Record<string, unknown>, id: string): string[]
   });
 }
 
-/** Use the unwrapped vand_plaza object and intersect it with device authorization. */
-export function mediaGroups(plaza: unknown, profile: Profile): MediaGroup[] {
-  const ids = authorizedGroups(profile);
+function collectMediaGroups(plaza: unknown, ids: number[], allowGenerate: boolean): MediaGroup[] {
   if (!ids.length) return [];
   const source = record(plaza);
   if (!Array.isArray(source.groups)) return [];
@@ -128,7 +126,7 @@ export function mediaGroups(plaza: unknown, profile: Profile): MediaGroup[] {
     if (typeof raw.id === "number" && !rawGroups.has(raw.id)) rawGroups.set(raw.id, raw);
   }
   const output: MediaGroup[] = [];
-  // Keep the remaining groups in the device's explicit authorization order.
+  // Keep the remaining groups in the requested order with group 15 first.
   for (const id of [...ids].sort((left, right) => Number(right === 15) - Number(left === 15))) {
     const group = groups.find((candidate) => candidate.id === id);
     const raw = rawGroups.get(id);
@@ -160,13 +158,13 @@ export function mediaGroups(plaza: unknown, profile: Profile): MediaGroup[] {
       const supportedPlatform = kind === "image"
         ? ["openai", "gemini", "grok", "antigravity"].includes(model.platform)
         : ["openai", "grok"].includes(model.platform);
-      const workflow = kind === "video" && id === 15 && raw.seedance_pricing == null
+      const workflow = allowGenerate && kind === "video" && id === 15 && raw.seedance_pricing == null
         ? videoWorkflow(model.name, model.platform, model.pricing?.billing_mode, rawModel.video_workflows)
         : undefined;
       models.set(model.name, {
         id: model.name, kind, sizes: [], resolutions: [], durations: [], aspectRatios: [],
         minRefs: 0, ...capabilities, maxRefs: Math.min(capabilities?.maxRefs ?? 0, 4),
-        canGenerate: Boolean(capabilities) && capabilities?.canGenerate !== false && supportedPlatform &&
+        canGenerate: allowGenerate && Boolean(capabilities) && capabilities?.canGenerate !== false && supportedPlatform &&
           (kind !== "video" || raw.seedance_pricing == null),
         videoWorkflow: workflow,
         ...(workflow === "extend" ? {
@@ -178,6 +176,27 @@ export function mediaGroups(plaza: unknown, profile: Profile): MediaGroup[] {
     if (models.size) output.push({ id, name: group.name, models: [...models.values()] });
   }
   return output;
+}
+
+/** Use the unwrapped vand_plaza object and intersect it with device authorization. */
+export function mediaGroups(plaza: unknown, profile: Profile): MediaGroup[] {
+  const ids = authorizedGroups(profile);
+  if (!ids.length) return [];
+  return collectMediaGroups(plaza, ids, true);
+}
+
+/** Read-only public media catalog preview across all plaza groups (never generatable). */
+export function publicMediaGroups(plaza: unknown): MediaGroup[] {
+  const source = record(plaza);
+  if (!Array.isArray(source.groups)) return [];
+  let groups: PlazaGroup[];
+  try {
+    groups = parseModelPlaza(plaza);
+  } catch {
+    return [];
+  }
+  const ids = [...new Set(groups.map((group) => group.id).filter((id) => Number.isSafeInteger(id) && id > 0))];
+  return collectMediaGroups(plaza, ids, false);
 }
 
 function imageTier(size: string): string | undefined {

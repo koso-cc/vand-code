@@ -117,6 +117,10 @@ export function AudioTools({node,board,jobs,groups,status,reload,change,disconne
     </>)}
     {!local&&model&&<div className="va-cost">{t("fee")} · {cost}</div>}
     {issue&&<p>{t(issue==="speechError"&&!installed&&!failed?"loading":issue)}</p>}
+    {!local&&!group&&status!=="loading"&&status!=="catalogError"&&
+      <button type="button" onClick={()=>window.dispatchEvent(new CustomEvent("vand:open-account-center",{detail:{reauthorize:true}}))}>
+        {t("manageGroups")}
+      </button>}
     {job&&["failed","expired","uncertain"].includes(job.status)&&
       <p className="va-error">{t(job.error||job.status)}</p>}
     <button className="va-primary" disabled={busy||!!issue} onClick={()=>local?render():review({request,cost})}>

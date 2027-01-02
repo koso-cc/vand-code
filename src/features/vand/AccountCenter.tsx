@@ -139,6 +139,21 @@ function AccountCenterSession({ account, profile, onProfileChange }: AccountCent
     return () => window.clearTimeout(timer);
   }, [updatedAt]);
 
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ reauthorize?: boolean } | undefined>).detail;
+      if (!modal.current?.open) modal.current?.showModal();
+      if (detail?.reauthorize && !invalid && !hasRunningTasks() && action.current === "idle") {
+        setConfirm(false);
+        setAuthError("");
+        setReauthConfirm(true);
+      }
+      void refresh();
+    };
+    window.addEventListener("vand:open-account-center", onOpen);
+    return () => window.removeEventListener("vand:open-account-center", onOpen);
+  }, [invalid, refresh]);
+
   const changeAction = (next: AuthAction) => {
     action.current = next;
     setAuthAction(next);
@@ -299,7 +314,7 @@ function AccountCenterSession({ account, profile, onProfileChange }: AccountCent
       <ChevronRight size={14}/>
     </button>
     {createPortal(<dialog ref={modal} className="vc-dialog" aria-labelledby={titleId}
-      onClose={() => { setConfirm(false); setReauthConfirm(false); }} onCancel={(event) => { event.preventDefault(); void close(); }}>
+      onClose={() => { setConfirm(false); setReauthConfirm(false); }} onCancel={(event) => { event.preventDefault(); event.stopPropagation(); void close(); }}>
       <header className="vc-dialog-header">
         <h2 id={titleId}>{t("account")}</h2>
         <button type="button" className="vc-icon-button" aria-label={t("close")}

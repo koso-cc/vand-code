@@ -25,7 +25,12 @@ function initialModels(group: MediaGroup | undefined, node: Tile, referenceCount
 }
 
 function initialDraft({ node, board, groups, groupId }: BatchProps, jobs: Job[]): BatchDraft {
-  const group = node.data.group ?? groupId;
+  const hasKind = (candidate: MediaGroup) => batchModels(candidate, node.data.kind).length > 0;
+  const fallbackGroup = (groups.find(candidate => candidate.id === groupId && hasKind(candidate))
+    ?? groups.find(hasKind)
+    ?? groups.find(candidate => candidate.id === groupId)
+    ?? groups[0])?.id ?? groupId;
+  const group = node.data.group ?? fallbackGroup;
   const { prompt, references } = inputs(board, node, jobs);
   return { group, prompts: [prompt], models: initialModels(groups.find(candidate => candidate.id === group), node, references.length), budget: "" };
 }

@@ -543,6 +543,54 @@ function EffortFooter({
   );
 }
 
+/** Dedicated reasoning-effort and speed-tier panel used by CliMenu compact mode
+ *  (e.g. V& Code, where VandSessionPicker owns model & group selection). */
+export function CompactEffortPanel({
+  engineId,
+  selectedModelId,
+  effort,
+  onEffortChange,
+  ompServiceTier,
+  onOmpServiceTierChange,
+  codexServiceTier,
+  onCodexServiceTierChange,
+}: {
+  engineId: string;
+  selectedModelId: string;
+  effort: EffortLevel;
+  onEffortChange: (engine: string, level: EffortLevel) => void;
+  ompServiceTier: OmpServiceTier;
+  onOmpServiceTierChange: (tier: OmpServiceTier) => Promise<void>;
+  codexServiceTier: OmpServiceTier;
+  onCodexServiceTierChange: (tier: OmpServiceTier) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const ompFast = engineId === "omp" && supportsOmpFastMode(selectedModelId);
+  const codexFast = engineId === "codex";
+  const showFast = ompFast || codexFast;
+  const fastTier = codexFast ? codexServiceTier : ompServiceTier;
+  const onFastChange = codexFast ? onCodexServiceTierChange : onOmpServiceTierChange;
+  const header = showFast ? (
+    <OmpSpeedSection
+      model={selectedModelId}
+      supported={codexFast || undefined}
+      value={fastTier}
+      onChange={onFastChange}
+    >
+      <span className="text-body-medium text-text-primary">{t(EFFORT_LABEL_KEYS[effort])}</span>
+    </OmpSpeedSection>
+  ) : undefined;
+  return (
+    <div className="flex w-full flex-col gap-1 pt-1">
+      <FlyoutEffortSection
+        header={header}
+        effort={effort}
+        onChange={(level) => onEffortChange(engineId, level)}
+      />
+    </div>
+  );
+}
+
 /**
  * Engine model panel content: "{name} 引擎" header over a search field over
  * checkmark model rows over the effort slider. Shared by the desktop flyout

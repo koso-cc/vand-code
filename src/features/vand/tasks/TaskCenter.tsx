@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import LayoutList from "lucide-react/dist/esm/icons/layout-list";
 import X from "lucide-react/dist/esm/icons/x";
@@ -17,18 +17,29 @@ import "./tasks.copy";
 interface TaskCenterProps {
   workspace: string;
   sessionId: string | null;
+  openPanel?: React.RefObject<(() => void) | null>;
+  quietWhenIdle?: boolean;
 }
 
 /** Mount under the account's key so an account change drops the archive and confirmations. */
-export const TaskCenter = memo(function TaskCenter({ workspace, sessionId }: TaskCenterProps) {
+export const TaskCenter = memo(function TaskCenter({ workspace, sessionId, openPanel, quietWhenIdle = false }: TaskCenterProps) {
   const { t } = useTranslation("vandTasks");
   const [open, setOpen] = useState(false);
+  useImperativeHandle(openPanel, () => () => setOpen(true), []);
+  const liveCount = useChatStore((state) => {
+    if (!quietWhenIdle) return 0;
+    const projects = localProjects(workspace, state.workspaces, state.workspaceAliases);
+    return collectLiveTasks(state, projects).length;
+  });
   return (
     <>
-      <Button variant="ghost" size="xs" leadingIcon={LayoutList}
-        aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-        {t("title")}
-      </Button>
+      {(!quietWhenIdle || liveCount > 0) && (
+        <Button variant="ghost" size="xs" leadingIcon={LayoutList}
+          aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+          {t("title")}
+          {quietWhenIdle && liveCount > 0 && <span className="vr-pending-count" aria-hidden="true">{liveCount}</span>}
+        </Button>
+      )}
       {open && <TaskCenterDialog workspace={workspace} sessionId={sessionId} onClose={() => setOpen(false)} />}
     </>
   );

@@ -10,11 +10,32 @@
   grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
   gap: .625rem;
 }
+.vt-grid.vt-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.vt-section {
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+}
+.vt-section-title {
+  margin: 0;
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--color-text-tertiary);
+}
+.vt-section-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13.5rem, 100%), 1fr));
+  gap: .5rem;
+}
 .vt-grid button, .vt-turn {
   display: flex;
   align-items: center;
-  gap: .7rem;
-  padding: .85rem;
+  gap: .65rem;
+  padding: .7rem .8rem;
   border: 1px solid var(--color-border-button-default);
   border-radius: .75rem;
   min-width: 0;

@@ -610,6 +610,17 @@ it("keeps both budget periods local, validates cents and flags the exact thresho
     await act(async () => { finish(usage); });
     expect(document.querySelector(".vc-balance strong")?.textContent).toBe("$12.50");
   });
+
+  it("opens the dialog with reauthorization confirmation when triggered by vand:open-account-center", async () => {
+    await renderCenter();
+    const dialog = document.querySelector<HTMLDialogElement>("dialog.vc-dialog")!;
+    expect(dialog.hasAttribute("open")).toBe(false);
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("vand:open-account-center", { detail: { reauthorize: true } }));
+    });
+    expect(dialog.hasAttribute("open")).toBe(true);
+    expect(document.querySelector(".vc-authorization")?.textContent).toContain("Confirm");
+  });
 });
 
 describe("VAND profile context", () => {

@@ -428,4 +428,17 @@ describe("Task checkpoints", () => {
     expect(button("预览恢复").disabled).toBe(true);
     expect(readBody()).not.toContain("已从检查点恢复");
   });
+
+  it("hides the idle trigger button under quietWhenIdle and shows it once pending files arrive", async () => {
+    vi.mocked(listReviews).mockResolvedValueOnce([]);
+    await act(async () => {
+      root.render(<TaskReview quietWhenIdle workspace={workspace} sessionId="current" />);
+    });
+    expect(host.querySelector('button[aria-haspopup="dialog"]')).toBeNull();
+    vi.mocked(listReviews).mockResolvedValueOnce([myTask]);
+    await emit("vand-reviews-changed");
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+    expect(trigger).not.toBeNull();
+    expect(trigger?.textContent).toContain("2");
+  });
 });

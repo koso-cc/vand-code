@@ -1,6 +1,6 @@
 "use client";
 
-import { VandAccount } from "@/features/vand/VandAccount";
+import { useVandProfile, VandAccount } from "@/features/vand/VandAccount";
 import type { ReactNode, Ref } from "react";
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -180,6 +180,7 @@ export const AiChatSidebar = memo(function AiChatSidebar({
   flat?: boolean;
 } = {}) {
   const { t } = useTranslation();
+  const vandProfile = useVandProfile();
   const { searchOpen, openSearch, closeSearch } = useSearchPalette();
   const { collapsedGroups, toggleGroup } = useCollapsedGroups();
   const topLevelRepos = useMemo(
@@ -255,12 +256,14 @@ export const AiChatSidebar = memo(function AiChatSidebar({
             onChange={setWorkspaceView}
             onAddWorkspace={onAddWorkspace}
             headerActions={
-              <SessionEngineFilterMenu
-                repos={topLevelRepos}
-                filter={engineFilter}
-                onHiddenChange={setHidden}
-                onGroupedChange={setGrouped}
-              />
+              !vandProfile ? (
+                <SessionEngineFilterMenu
+                  repos={topLevelRepos}
+                  filter={engineFilter}
+                  onHiddenChange={setHidden}
+                  onGroupedChange={setGrouped}
+                />
+              ) : undefined
             }
           />
           <div className="relative flex min-h-0 flex-1 flex-col">
@@ -309,8 +312,10 @@ export const AiChatSidebar = memo(function AiChatSidebar({
             </div>
           </div>
         </div>
-        <VandAccount />
-        <SidebarFooter onOpenSettings={onOpenSettings} />
+        <div className="flex w-full shrink-0 flex-col gap-1 border-t border-separator-border pt-2">
+          <VandAccount />
+          <SidebarFooter onOpenSettings={onOpenSettings} />
+        </div>
       </div>
 
       <SessionSearchPalette

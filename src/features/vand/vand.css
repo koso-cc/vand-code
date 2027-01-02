@@ -41,10 +41,11 @@
 .vc-time{margin-top:14px;color:var(--sub);font-size:12px;font-variant-numeric:tabular-nums}
 .vc-error{font-size:13px; color:var(--alert); margin:12px 0 0}
 .vc-account {
-  width:calc(100% - 16px); min-width:0; margin:4px 8px; padding:8px;
-  text-align:left; border-radius:9px; flex-shrink:0;
+  width:100%; min-width:0; margin:0; padding:8px;
+  text-align:left; border-radius:10px; flex-shrink:0;
 }
-.vc-account:hover,.vc-dialog button:enabled:hover { background:var(--hint); }
+.vc-account:hover { background:var(--color-background-secondary-hover,var(--hint)); }
+.vc-dialog button:enabled:hover { background:var(--hint); }
 .vc-account img { width:30px; height:30px; border:1px solid var(--line); border-radius:9px; }
 .vc-account-copy { flex:1; min-width:0; }
 .vc-account b,.vc-account small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
